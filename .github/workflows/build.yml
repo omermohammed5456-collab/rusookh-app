@@ -39,44 +39,19 @@ jobs:
           if(!C||typeof C.isNativePlatform!=='function'||!C.isNativePlatform())return;
           var LN=C.Plugins&&C.Plugins.LocalNotifications;
           window.RSK_NATIVE=true;
-          var DAYS=14,CH='rsk-main',PN={f:'الفجر',z:'الظهر',a:'العصر',m:'المغرب',i:'العشاء'},LASTSIG='',busy=false,again=false;
+          var DAYS=14,CH='rsk-main',PN={f:'الفجر',z:'الظهر',a:'العصر',m:'المغرب',i:'العشاء'},LASTSIG='',LASTH='',busy=false,again=false;
           function p2(n){return(n<10?'0':'')+n}
           function AD(s){return String(s).replace(/[0-9]/g,function(d){return'٠١٢٣٤٥٦٧٨٩'[d]})}
           function f12(t){var h=Math.floor(t/60),m=t%60;return AD((h%12||12)+':'+p2(m))+(h<12?' ص':' م')}
           function quiet(m,nt){if(!nt||!nt.z)return false;var a=+nt.zs>=0?+nt.zs:1380,b=+nt.ze>=0?+nt.ze:300;return a>b?(m>=a||m<b):(m>=a&&m<b)}
           function ready(){return typeof S!=='undefined'&&S&&typeof ibTm==='function'}
-          /* مدخلات الجدولة فقط — إذا لم تتغير لا نعيد الجدولة */
-          function sig(){try{var td=typeof tdy==='function'?tdy():'';return JSON.stringify([S.nt,S.ib&&S.ib.pr,S.azm,((S.az||{}).dn||{})[td],td])}catch(e){return''}}
-          function build(){
-            var nt=Object.assign({},S.nt||{}),pr=(S.ib||{}).pr||null,out=[],now=Date.now();
-            var offDev=function(y,m,d){return-new Date(y,m-1,d,12).getTimezoneOffset()/60};
-            var hasP=!!(pr&&pr.on&&nt.p!==0);
-            var base=new Date();
-            /* تاريخ اليوم في توقيت موقع الصلاة (أو الجهاز إن لم يُضبط موقع) */
-            var o0=pr?ibTz(pr.tz,base.getUTCFullYear(),base.getUTCMonth()+1,base.getUTCDate()):offDev(base.getFullYear(),base.getMonth()+1,base.getDate());
-            var loc=new Date(now+o0*3600e3);
-            var td=typeof tdy==='function'?tdy():'';
-            for(var i=0;i<DAYS;i++){
-              var dt=new Date(Date.UTC(loc.getUTCFullYear(),loc.getUTCMonth(),loc.getUTCDate()+i));
-              var y=dt.getUTCFullYear(),m=dt.getUTCMonth()+1,d=dt.getUTCDate(),ds=y+'-'+p2(m)+'-'+p2(d);
-              var off=pr?ibTz(pr.tz,y,m,d):offDev(y,m,d);
-              var inst=function(min){return Date.UTC(y,m-1,d)+(min-off*60)*60000};
-              var key=(y%10)*10000+m*100+d,r=null;
-              try{r=pr?ibTm(ds):null}catch(e){r=null}
-              var add=function(slot,min,title,body,go){var at=inst(min);if(at<now+5000)return;out.push({id:key*10+slot,title:title,body:body,at:at,go:go,min:min})};
-              if(hasP&&r){
-                var ord=['f','z','a','m','i'],at_=pr.c&&pr.c!=='موقعي الحالي'?' في '+pr.c:'';
-                ord.forEach(function(k,j){if(!isFinite(r[k]))return;
-                  var nk=ord.find(function(x){return isFinite(r[x])&&r[x]>r[k]}),nxt=nk?' الصلاة القادمة: '+PN[nk]+' '+f12(r[nk])+'.':'';
-                  add(1+j,r[k],'حان وقت '+PN[k]+' 🕌','دخل الآن وقت صلاة '+PN[k]+at_+'.'+nxt,'ib')})}
-              if(nt.a!==0){
-                var dnl=i===0?(((S.az||{}).dn||{})[td]||[]):[],M=S.azm||{};
-                var AT=[['am',r&&isFinite(r.f)?(r.f+20)%1440:360,'أذكار الصباح 🌅','ابدأ يومك بذكر الله، فهو حصنك لهذا اليوم.',6],
-                        ['pm',r&&isFinite(r.m)?(r.m-40+1440)%1440:1020,'أذكار المساء 🌇','اختم نهارك بالذكر قبل غروب الشمس.',7],
-                        ['sl',1320,'أذكار النوم 🌙','لا تنم قبل أذكار النوم، حفظك الله.',8]];
-                AT.forEach(function(a){if(M[a[0]]&&dnl.indexOf(M[a[0]])>=0)return;if(quiet(a[1],nt))return;add(a[4],a[1],a[2],a[3],'az')})}
-            }
-            return out}
+          /* مدخلات الجدولة: كل الحالة، واليوم */
+          function snap(){return JSON.stringify(S)}
+          function sig(){try{return snap()+tdy()}catch(e){return''}}
+          /* نفس منطق send.js (engine.js) محاكى للأيام القادمة */
+          async function build(){
+            var L=await window.RSK_ENGINE.plan(JSON.parse(snap()),Date.now(),DAYS);
+            return L.slice(0,450)}
           async function perms(){
             try{var p=await LN.checkPermissions();if(p.display!=='granted'){p=await LN.requestPermissions()}if(p.display!=='granted')return false}catch(e){return false}
             try{if(LN.checkExactNotificationSetting){var s=await LN.checkExactNotificationSetting();if(s&&s.exact_alarm==='denied'&&LN.changeExactNotificationSetting)await LN.changeExactNotificationSetting()}}catch(e){}
@@ -88,16 +63,17 @@ jobs:
             busy=true;
             try{
               if(!(await perms()))return;
-              try{await LN.createChannel({id:CH,name:'الصلوات والأذكار',description:'تنبيهات الصلاة وأذكار اليوم',importance:5,visibility:1,vibration:true,lights:true})}catch(e){}
+              try{await LN.createChannel({id:CH,name:'تنبيهات رسوخ',description:'الصلاة والأذكار والورد والتذكيرات',importance:5,visibility:1,vibration:true,lights:true})}catch(e){}
               var pend=await LN.getPending();if(pend&&pend.notifications&&pend.notifications.length)await LN.cancel({notifications:pend.notifications.map(function(n){return{id:n.id}})});
-              var L=build();
+              var L=await build(),H=JSON.stringify(L);
+              if(!force&&H===LASTH){LASTSIG=sg;busy=false;return}
               if(L.length)await LN.schedule({notifications:L.map(function(n){return{id:n.id,title:n.title,body:n.body,channelId:CH,smallIcon:'ic_stat_rusookh',largeBody:n.body,schedule:{at:new Date(n.at),allowWhileIdle:true},extra:{go:n.go}}})});
-              LASTSIG=sg;window.RSK_NATIVE_LAST={n:L.length,at:Date.now()};
+              LASTSIG=sg;LASTH=H;window.RSK_NATIVE_LAST={n:L.length,at:Date.now()};
             }catch(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)}
             busy=false;if(again){again=false;setTimeout(function(){sync(false)},500)}}
           window.rskNativeSync=sync;
           /* الضغط على الإشعار يفتح القسم المناسب */
-          function go(g){var F={ib:'ibOpen',az:'azOpen',mk:'mkOpen',tz:'tzOpen',md:'mdOpen',qb:'qbOpen'};if(!F[g])return;var n=0,t=setInterval(function(){if(++n>300){clearInterval(t);return}if(ready()&&document.getElementById('a')&&typeof window[F[g]]==='function'){clearInterval(t);try{window[F[g]]()}catch(e){}}},50)}
+          function go(g){if(!g)return;var F={ib:'ibOpen',az:'azOpen',mk:'mkOpen',tz:'tzOpen',md:'mdOpen',qb:'qbOpen'};if(!F[g])return;var n=0,t=setInterval(function(){if(++n>300){clearInterval(t);return}if(ready()&&document.getElementById('a')&&typeof window[F[g]]==='function'){clearInterval(t);try{window[F[g]]()}catch(e){}}},50)}
           try{LN.addListener('localNotificationActionPerformed',function(e){var x=e&&e.notification&&e.notification.extra;if(x&&x.go)go(x.go)})}catch(e){}
           /* تسجيل الدخول بجوجل غير متاح داخل التطبيق في هذه النسخة */
           window.gin=function(){try{azToast('تسجيل الدخول بجوجل غير متاح في نسخة التطبيق التجريبية')}catch(e){}};
@@ -126,7 +102,24 @@ jobs:
            let html=(await get(SITE+'/index.html')).toString('utf8');
            const i=html.lastIndexOf('</body>');
            if(i<0||html.length<100000)throw new Error('index.html looks wrong, size '+html.length);
-           html=html.slice(0,i)+'<script src="native.js"></script>'+html.slice(i);
+           html=html.slice(0,i)+'<script src="engine.js"></script><script src="native.js"></script>'+html.slice(i);
+           // محرّك الإشعارات: يُقتطع من send.js الحالي حتى لا يختلف عنه
+           const src=(await get('https://raw.githubusercontent.com/omermohammed5456-collab/rusookh-notify/main/send.js')).toString('utf8');
+           const cut=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x);if(x<0||y<0)throw new Error('send.js changed: '+a);return src.slice(x,y)};
+           const head=`window.RSK_ENGINE=(function(){
+          var process={env:{}},RI=window.Intl,FC={};
+          var Intl={DateTimeFormat:function(l,o){var k=l+JSON.stringify(o);return FC[k]||(FC[k]=new RI.DateTimeFormat(l,o))}};
+          `;
+           const tail=`
+          async function plan(S,from,days){
+            var out=[],P={t:['sim']},tags=[],cur=0;
+            var io={send:async function(tk,title,body,tag){if(cur>from+5000){var k=tags.indexOf(tag);if(k<0)k=tags.push(tag)-1;out.push({id:Math.floor((cur+72e5)/864e5)*100+k,title:title,body:body,at:cur,go:optFor(tag).go||''})}return[]},save:async function(u){Object.assign(P,u)}};
+            var start=Math.floor((from+72e5)/864e5)*864e5-72e5,end=from+days*864e5,i=0;
+            for(cur=start;cur<end;cur+=60000){setClock(cur);await runUser(P,S,io);if(++i%720===0)await new Promise(function(r){setTimeout(r,0)})}
+            return out}
+          return{plan:plan}})();
+          `;
+           fs.writeFileSync('www/engine.js',head+cut('const TR=','let LASTOK=')+cut('let n=0,np=0','/* ===== الجدولة')+tail);
            fs.writeFileSync('www/index.html',html);
            fs.copyFileSync('native.js','www/native.js');
            let man={};try{man=JSON.parse((await get(SITE+'/manifest.webmanifest')).toString('utf8'))}catch(e){console.log('no manifest',e.message)}
@@ -316,7 +309,7 @@ jobs:
         run: |
           APK=app/android/app/build/outputs/apk/debug/app-debug.apk
           ls -l "$APK"
-          unzip -l "$APK" | grep -E "assets/public/(index.html|native.js)" 
+          unzip -l "$APK" | grep -E "assets/public/(index.html|native.js|engine.js)" 
           unzip -p "$APK" assets/public/index.html | grep -c 'native.js'
 
       - name: Publish release with APK
@@ -327,4 +320,4 @@ jobs:
           gh release create "test-${RUN_NUM}" "rusookh-test-${RUN_NUM}.apk" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "رسوخ — نسخة تجريبية ${RUN_NUM}" \
-            --notes "نسخة تجريبية للأندرويد. إشعارات الصلاة والأذكار محلية. تسجيل الدخول بجوجل غير متاح فيها. إن ثبّتت نسخة تجريبية سابقة فاحذفها أولاً."
+            --notes "نسخة تجريبية للأندرويد. كل الإشعارات محلية. تسجيل الدخول بجوجل غير متاح فيها. إن ثبّتت نسخة تجريبية سابقة فاحذفها أولاً."
