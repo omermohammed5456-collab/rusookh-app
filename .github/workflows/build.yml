@@ -69,9 +69,10 @@ jobs:
             try{
               if(!(await perms()))return;
               try{await LN.createChannel({id:CH,name:'تنبيهات رسوخ',description:'الصلاة والأذكار والورد والتذكيرات',importance:5,visibility:1,vibration:true,lights:true})}catch(e){}
-              var pend=await LN.getPending();if(pend&&pend.notifications&&pend.notifications.length)await LN.cancel({notifications:pend.notifications.map(function(n){return{id:n.id}})});
               var L=await build(),H=JSON.stringify(L);
               if(!force&&H===LASTH){LASTSIG=sg;busy=false;return}
+              var pend=await LN.getPending(),old=((pend&&pend.notifications)||[]).filter(function(n){return +n.id<2147483000});
+              if(old.length)await LN.cancel({notifications:old.map(function(n){return{id:n.id}})});
               if(L.length)await LN.schedule({notifications:L.map(function(n){return{id:n.id,title:n.title,body:n.body,channelId:CH,smallIcon:'ic_stat_rusookh',largeBody:n.body,schedule:{at:new Date(n.at),allowWhileIdle:true},extra:{go:n.go}}})});
               LASTSIG=sg;LASTH=H;window.RSK_NATIVE_LAST={n:L.length,at:Date.now()};
             }catch(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)}
@@ -80,6 +81,10 @@ jobs:
           /* الضغط على الإشعار يفتح القسم المناسب */
           function go(g){if(!g)return;var F={ib:'ibOpen',az:'azOpen',mk:'mkOpen',tz:'tzOpen',md:'mdOpen',qb:'qbOpen'};if(!F[g])return;var n=0,t=setInterval(function(){if(++n>300){clearInterval(t);return}if(ready()&&document.getElementById('a')&&typeof window[F[g]]==='function'){clearInterval(t);try{window[F[g]]()}catch(e){}}},50)}
           try{LN.addListener('localNotificationActionPerformed',function(e){var x=e&&e.notification&&e.notification.extra;if(x&&x.go)go(x.go)})}catch(e){}
+          /* اختصارات أيقونة التطبيق */
+          function sc(u){var m=/^rusookh:\/\/go\/(mk|az|tz|ib)$/.exec(u||'');if(m)go(m[1])}
+          if(C.Plugins&&C.Plugins.App){C.Plugins.App.addListener('appUrlOpen',function(e){sc(e&&e.url)});
+            C.Plugins.App.getLaunchUrl().then(function(r){if(r&&r.url&&!sessionStorage.getItem('rsk_sc')){sessionStorage.setItem('rsk_sc','1');sc(r.url)}}).catch(function(){})}
           /* شاشة «اجعل الإشعارات تصل» */
           var GT=null;
           function gclose(){var e=document.getElementById('rskG');if(!e)return false;e.remove();clearInterval(GT);try{localStorage.setItem('rsk_guide','1')}catch(x){}sync(true);return true}
@@ -88,17 +93,21 @@ jobs:
             e.style.cssText='position:fixed;inset:0;z-index:2147483000;overflow:auto;background:var(--bg,#0e2a24);color:var(--ink,#fff);font-family:Tajawal,sans-serif;padding:20px 16px';
             var B='width:100%;border:0;border-radius:16px;padding:14px;margin-top:10px;font:700 16px Tajawal,sans-serif;';
             var C1='background:var(--card,#163a32);color:inherit;border:1px solid var(--line,#345);';
-            e.innerHTML='<h2 style="margin:0 0 6px">اجعل الإشعارات تصل</h2><p style="color:var(--mut,#9ab);line-height:1.8">فعّل الثلاثة ليصلك تنبيه الصلاة والتذكير في وقته.</p><div id="rskGL"></div>'+
+            e.innerHTML='<h2 style="margin:0 0 6px">اجعل الإشعارات تصل</h2><p style="color:var(--mut,#9ab);line-height:1.8">فعّل الثلاثة ليصلك تنبيه الصلاة والتذكير في وقته.</p><div id="rskGL"></div><small id="rskD" style="display:block;color:var(--mut,#9ab)"></small>'+
               '<p style="color:var(--mut,#9ab);line-height:1.8">في أجهزة شاومي وهواوي وأوبو: افتح إعدادات التطبيق وفعّل «التشغيل التلقائي» واسمح بالعمل في الخلفية.</p>'+
               '<button data-w="app" style="'+B+C1+'">إعدادات التطبيق</button><button data-w="test" style="'+B+C1+'">جرّب إشعاراً بعد ٢٠ ثانية</button>'+
               '<button data-w="done" style="'+B+'background:var(--pri,#0f6b55);color:#fff">تم</button>';
+            async function diag(){var t=[];try{t.push('مجدول: '+(await LN.getPending()).notifications.length)}catch(x){t.push('خطأ القراءة: '+x.message)}
+              try{var c=(await LN.listChannels()).channels.filter(function(c){return c.id===CH})[0];t.push('القناة: '+(c?c.importance:'غير موجودة'))}catch(x){}
+              if(window.RSK_NATIVE_ERR)t.push('خطأ: '+window.RSK_NATIVE_ERR);var d=document.getElementById('rskD');if(d)d.textContent=t.join(' · ')}
+            setTimeout(diag,300);
             function draw(){SB.status().then(function(st){var L=[['notif','السماح بالإشعارات'],['exact','المنبّهات الدقيقة'],['battery','استثناء من توفير البطارية']];
               var h=L.map(function(a){return '<button data-w="'+a[0]+'" style="'+B+C1+'text-align:start">'+(st[a[0]]?'✓ ':'○ ')+a[1]+(st[a[0]]?'':' · اضغط للتفعيل')+'</button>'}).join('');
               var l=document.getElementById('rskGL');if(l&&l.dataset.h!==h){l.dataset.h=h;l.innerHTML=h}}).catch(function(){})}
             e.addEventListener('click',async function(ev){var b=ev.target.closest('button');if(!b)return;var w=b.dataset.w;
               if(w==='done')return gclose();
               if(w==='notif'){try{var r=await LN.requestPermissions();if(r.display==='granted'){draw();return}}catch(x){}}
-              if(w==='test'){try{await LN.schedule({notifications:[{id:2147483000,title:'اختبار رسوخ ✓',body:'وصل الإشعار بنجاح',channelId:CH,smallIcon:'ic_stat_rusookh',schedule:{at:new Date(Date.now()+20000),allowWhileIdle:true}}]});b.textContent='سيصلك خلال ٢٠ ثانية · يمكنك إغلاق التطبيق'}catch(x){b.textContent='تعذّر الإرسال'}return}
+              if(w==='test'){try{await LN.schedule({notifications:[{id:2147483000,title:'اختبار رسوخ ✓',body:'وصل الإشعار بنجاح',channelId:CH,smallIcon:'ic_stat_rusookh',schedule:{at:new Date(Date.now()+20000),allowWhileIdle:true}}]});var q=await LN.getPending(),ok=q.notifications.some(function(n){return +n.id===2147483000});b.textContent=ok?'مجدول ✓ سيصلك خلال ٢٠ ثانية':'لم يُجدول ✗';diag()}catch(x){b.textContent='تعذّر الإرسال: '+(x&&x.message||x)}return}
               SB.open({what:w}).catch(function(){})});
             document.body.appendChild(e);draw();GT=setInterval(draw,1500)};
           /* تظهر مرة واحدة بعد اختيار الخطة */
@@ -606,6 +615,23 @@ jobs:
               }
           }
           JAVA
+          # اختصارات الأيقونة
+          python3 - "$MAN" "$RES" <<'PY'
+          import sys,os,shutil,re
+          man,res=sys.argv[1],sys.argv[2]
+          items=[('mk','المصحف'),('az','الأذكار'),('tz','المسبحة'),('ib','العبادات')]
+          os.makedirs(res+'/xml',exist_ok=True);os.makedirs(res+'/drawable-xxhdpi',exist_ok=True)
+          x='<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">\n'
+          for k,_ in items:
+              shutil.copy('www/sc-%s.png'%k,res+'/drawable-xxhdpi/sc_%s.png'%k)
+              x+='<shortcut android:shortcutId="%s" android:enabled="true" android:icon="@drawable/sc_%s" android:shortcutShortLabel="@string/sc_%s"><intent android:action="android.intent.action.VIEW" android:data="rusookh://go/%s" android:targetPackage="app.rusookh.quran" android:targetClass="app.rusookh.quran.MainActivity"/></shortcut>\n'%(k,k,k,k)
+          open(res+'/xml/shortcuts.xml','w',encoding='utf-8').write(x+'</shortcuts>\n')
+          open(res+'/values/rsk_sc.xml','w',encoding='utf-8').write('<resources>'+''.join('<string name="sc_%s">%s</string>'%i for i in items)+'</resources>')
+          s=open(man,encoding='utf-8').read()
+          s,n=re.subn(r'\n(\s*)</activity>',r'\n\1    <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />\n\1</activity>',s,count=1)
+          assert n==1,'activity not found'
+          open(man,'w',encoding='utf-8').write(s)
+          PY
           # رقم الإصدار
           G=$A/app/build.gradle
           sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUM:-1}/; s/versionName \"[^\"]*\"/versionName \"1.0.${RUN_NUM:-1}\"/" "$G"
@@ -671,6 +697,7 @@ jobs:
           "$BT/zipalign" -p -f 4 app/android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
           "$BT/apksigner" sign --ks ks.p12 --ks-key-alias rsk --ks-pass env:KS_PASS --key-pass env:KS_PASS --out rusookh.apk aligned.apk
           "$BT/apksigner" verify rusookh.apk
+          echo "SHA1=$("$BT/apksigner" verify --print-certs rusookh.apk | grep -i 'SHA-1' | head -1 | awk '{print $NF}')" >> "$GITHUB_ENV"
           rm -f ks.p12
 
       - name: Publish release with APK
@@ -680,4 +707,4 @@ jobs:
           gh release create "v${RUN_NUM}" rusookh.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "رسوخ — الإصدار ${RUN_NUM}" \
-            --notes "تطبيق رسوخ للأندرويد. يعمل بلا إنترنت وإشعاراته على الجهاز."
+            --notes "تطبيق رسوخ للأندرويد. يعمل بلا إنترنت وإشعاراته على الجهاز. SHA-1: ${SHA1}"
