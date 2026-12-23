@@ -85,26 +85,26 @@ jobs:
           function sc(u){var m=/^rusookh:\/\/go\/(mk|az|tz|ib)$/.exec(u||'');if(m)go(m[1])}
           if(C.Plugins&&C.Plugins.App){C.Plugins.App.addListener('appUrlOpen',function(e){sc(e&&e.url)});
             C.Plugins.App.getLaunchUrl().then(function(r){if(r&&r.url&&!sessionStorage.getItem('rsk_sc')){sessionStorage.setItem('rsk_sc','1');sc(r.url)}}).catch(function(){})}
-          /* مشغّل الإشعارات وشاشة القفل: يحاكي navigator.mediaSession فوق إضافة أندرويد */
-          (function(){var M=C.Plugins&&C.Plugins.MediaSession;if(!M)return;
-          var meta=null,st='none',tmr=0,last=0,ART='';
-          function quiet(p){if(p&&p.catch)p.catch(function(e){window.RSK_NATIVE_ERR='media: '+(e&&e.message)})}
-          function art(){if(ART)return ART;try{var c=document.createElement('canvas');c.width=c.height=512;var x=c.getContext('2d'),g=x.createLinearGradient(0,0,512,512);
-            g.addColorStop(0,'#12795c');g.addColorStop(1,'#062a20');x.fillStyle=g;x.fillRect(0,0,512,512);
-            x.translate(256,230);x.fillStyle='#e8b95b';for(var i=0;i<2;i++){x.fillRect(-105,-105,210,210);x.rotate(Math.PI/4)}
-            x.rotate(-Math.PI/2);x.fillStyle='#0a4535';x.beginPath();x.arc(0,0,78,0,7);x.fill();
-            x.fillStyle='#fff';x.font='700 76px sans-serif';x.textAlign='center';x.direction='rtl';x.fillText('رسوخ',0,230);ART=c.toDataURL('image/png')}catch(e){}return ART}
-          function state(v){clearTimeout(tmr);var go=function(){if(v===st)return;st=v;quiet(M.setPlaybackState({playbackState:v}))};if(v==='playing')go();else tmr=setTimeout(go,700)}
-          var shim={get metadata(){return meta},set metadata(m){meta=m;if(!m){state('none');return}var a=art();quiet(M.setMetadata({title:m.title||'رسوخ',artist:m.artist||'',album:m.album||'رسوخ',artwork:a?[{src:a,sizes:'512x512',type:'image/png'}]:[]}))},
+          /* مشغّل الإشعارات وشاشة القفل: يحاكي navigator.mediaSession فوق خدمة أندرويد خاصة بنا (RskBars.mediaSet) */
+          (function(){var P=C.Plugins&&C.Plugins.RskBars;if(!P||!P.mediaSet)return;
+          var meta=null,st='none',H={},aud=null,tmr=0,tk=0;
+          function err(e){window.RSK_NATIVE_ERR='media: '+(e&&e.message||e)}
+          function push(){clearTimeout(tk);tk=setTimeout(function(){var m=meta||{},a=aud,d=a&&isFinite(a.duration)&&a.duration>0?a.duration:0,
+            o={title:m.title||'رسوخ',artist:m.artist||'',state:st,pos:Math.round((a&&isFinite(a.currentTime)?a.currentTime:0)*1000),dur:Math.round(d*1000),rate:(a&&a.playbackRate)||1,prev:!!H.previoustrack,next:!!H.nexttrack,seek:!!H.seekto&&d>0};
+            P.mediaSet(o).catch(err)},60)}
+          function state(v){clearTimeout(tmr);if(v==='playing'){if(st!=='playing'){st=v;push()}return}tmr=setTimeout(function(){if(st!==v){st=v;push()}},700)}
+          var shim={get metadata(){return meta},set metadata(m){meta=m;if(!m){state('none');return}push()},
             get playbackState(){return st},set playbackState(v){state(v)},
-            setActionHandler:function(a,f){quiet(M.setActionHandler({action:a},f?function(d){f(d||{action:a})}:null))},setPositionState:function(o){quiet(M.setPositionState(o||{}))}};
+            setActionHandler:function(a,f){if(f)H[a]=f;else delete H[a];push()},setPositionState:function(){push()}};
           try{Object.defineProperty(navigator,'mediaSession',{configurable:true,value:shim})}catch(e){return}
           if(!window.MediaMetadata)window.MediaMetadata=function(o){Object.assign(this,o)};
-          function hook(a){if(!a)return;var pos=function(){if(isFinite(a.duration)&&a.duration>0)quiet(M.setPositionState({duration:a.duration,position:Math.min(a.currentTime,a.duration),playbackRate:a.playbackRate||1}))};
-            a.addEventListener('play',function(){state('playing');setTimeout(function(){shim.setActionHandler('seekto',function(d){if(isFinite(d.seekTime))a.currentTime=d.seekTime})},0)});
-            a.addEventListener('pause',function(){if(a.currentSrc)state('paused')});a.addEventListener('loadedmetadata',pos);a.addEventListener('seeked',pos);
-            a.addEventListener('timeupdate',function(){if(Date.now()-last>5000){last=Date.now();pos()}})}
+          function hook(a){if(!a)return;
+            a.addEventListener('play',function(){aud=a;state('playing')});
+            a.addEventListener('pause',function(){if(aud===a&&a.currentSrc)state('paused')});
+            ['loadedmetadata','durationchange','seeked','ratechange'].forEach(function(n){a.addEventListener(n,function(){if(aud===a)push()})})}
           try{hook(typeof MDA!=='undefined'?MDA:null)}catch(e){}try{hook(typeof VAA!=='undefined'?VAA:null)}catch(e){}
+          P.addListener('media',function(e){var a=e&&e.action,f=H[a];
+            try{if(f)f({action:a,seekTime:e.seekTime});else if(aud&&(a==='play'||a==='pause'))aud[a]()}catch(x){err(x)}}).catch(err);
           })();
           /* شاشة «اجعل الإشعارات تصل» */
           var GT=null;
@@ -299,6 +299,19 @@ jobs:
             <path android:fillColor="#FFFFFFFF" android:pathData="M12,2 L14.8,6.2 L19.8,4.2 L17.8,9.2 L22,12 L17.8,14.8 L19.8,19.8 L14.8,17.8 L12,22 L9.2,17.8 L4.2,19.8 L6.2,14.8 L2,12 L6.2,9.2 L4.2,4.2 L9.2,6.2 Z"/>
           </vector>
           XML
+          # أزرار إشعار الصوت
+          cat > $RES/drawable/rsk_play.xml <<'XML2'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M8,5v14l11,-7z"/></vector>
+          XML2
+          cat > $RES/drawable/rsk_pause.xml <<'XML2'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M6,19h4V5H6v14zM14,5v14h4V5h-4z"/></vector>
+          XML2
+          cat > $RES/drawable/rsk_next.xml <<'XML2'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M6,18l8.5,-6L6,6v12zM16,6v12h2V6h-2z"/></vector>
+          XML2
+          cat > $RES/drawable/rsk_prev.xml <<'XML2'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M6,6h2v12H6zM9.5,12l8.5,6V6z"/></vector>
+          XML2
           # الشاشة الأولى: لون التطبيق بدل شعار Capacitor
           rm -f $RES/drawable*/splash.png 2>/dev/null || true
           cat > $RES/values/rsk_colors.xml <<'XML'
@@ -406,6 +419,38 @@ jobs:
           @CapacitorPlugin(name = "RskBars")
           public class RskBarsPlugin extends Plugin {
               private static boolean full = false;
+
+              static volatile RskBarsPlugin inst;
+
+              @Override
+              public void load() {
+                  inst = this;
+              }
+
+              /* أمر من إشعار الصوت أو شاشة القفل إلى الصفحة */
+              static void media(String action, long ms) {
+                  RskBarsPlugin p = inst;
+                  if (p == null) return;
+                  JSObject o = new JSObject();
+                  o.put("action", action);
+                  if ("seekto".equals(action)) o.put("seekTime", ms / 1000.0);
+                  p.notifyListeners("media", o);
+              }
+
+              private static double num(PluginCall c, String k, double d) {
+                  Double v = c.getDouble(k, d);
+                  return v == null ? d : v.doubleValue();
+              }
+
+              @PluginMethod
+              public void mediaSet(PluginCall call) {
+                  RskMediaService.push(getContext(), call.getString("title", "رسوخ"), call.getString("artist", ""), call.getString("state", "none"),
+                          (long) num(call, "pos", 0), (long) num(call, "dur", 0), (float) num(call, "rate", 1),
+                          Boolean.TRUE.equals(call.getBoolean("prev", false)), Boolean.TRUE.equals(call.getBoolean("next", false)),
+                          Boolean.TRUE.equals(call.getBoolean("seek", false)));
+                  call.resolve();
+              }
+
 
               static void setup(Activity a) {
                   Window w = a.getWindow();
@@ -532,6 +577,267 @@ jobs:
                           call.reject(e.getMessage());
                       }
                   });
+              }
+          }
+          JAVA
+          cat > "$J/RskMediaService.java" <<'JAVA'
+          package app.rusookh.quran;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.graphics.drawable.Icon;
+          import android.media.MediaMetadata;
+          import android.media.session.MediaSession;
+          import android.media.session.PlaybackState;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.IBinder;
+          import android.os.Looper;
+          import android.os.SystemClock;
+          import java.util.ArrayList;
+
+          /* خدمة تشغيل الصوت: إشعار بأزرار تحكم وشاشة القفل، وتُبقي التطبيق حياً أثناء التشغيل في الخلفية */
+          public class RskMediaService extends Service {
+              static volatile RskMediaService live;
+              private static final String CH = "rsk-media", PRE = "app.rusookh.quran.MEDIA_";
+              private static final int ID = 7731;
+              private final Handler h = new Handler(Looper.getMainLooper());
+              private final Runnable idle = new Runnable() {
+                  @Override
+                  public void run() {
+                      teardown();
+                  }
+              };
+              private MediaSession session;
+              private boolean fg;
+              private String title = "رسوخ", artist = "", state = "none";
+              private long pos, dur;
+              private float rate = 1f;
+              private boolean prev, next, seek;
+
+              /* تُستدعى من الجسر؛ كل العمل على الخيط الرئيسي */
+              static void push(final Context c, final String title, final String artist, final String state, final long pos, final long dur,
+                               final float rate, final boolean prev, final boolean next, final boolean seek) {
+                  new Handler(Looper.getMainLooper()).post(new Runnable() {
+                      @Override
+                      public void run() {
+                          RskMediaService s = live;
+                          if (s != null) {
+                              s.apply(title, artist, state, pos, dur, rate, prev, next, seek, false);
+                              return;
+                          }
+                          if ("none".equals(state)) return;
+                          Intent i = new Intent(c, RskMediaService.class).setAction(PRE + "SET")
+                                  .putExtra("t", title).putExtra("a", artist).putExtra("s", state).putExtra("p", pos).putExtra("d", dur)
+                                  .putExtra("r", rate).putExtra("pv", prev).putExtra("nx", next).putExtra("sk", seek);
+                          try {
+                              if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+                              else c.startService(i);
+                          } catch (Exception ignored) {
+                          }
+                      }
+                  });
+              }
+
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  live = this;
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      NotificationChannel ch = new NotificationChannel(CH, "تشغيل الصوت", NotificationManager.IMPORTANCE_LOW);
+                      ch.setShowBadge(false);
+                      ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                      ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).createNotificationChannel(ch);
+                  }
+              }
+
+              @Override
+              public int onStartCommand(Intent i, int flags, int startId) {
+                  String a = i == null ? null : i.getAction();
+                  if (a != null && a.equals(PRE + "SET")) {
+                      apply(i.getStringExtra("t"), i.getStringExtra("a"), i.getStringExtra("s"), i.getLongExtra("p", 0L), i.getLongExtra("d", 0L),
+                              i.getFloatExtra("r", 1f), i.getBooleanExtra("pv", false), i.getBooleanExtra("nx", false), i.getBooleanExtra("sk", false), true);
+                  } else if (a != null && a.startsWith(PRE)) {
+                      String k = a.substring(PRE.length());
+                      if (k.equals("PLAY")) RskBarsPlugin.media("play", 0L);
+                      else if (k.equals("PAUSE")) RskBarsPlugin.media("pause", 0L);
+                      else if (k.equals("PREV")) RskBarsPlugin.media("previoustrack", 0L);
+                      else if (k.equals("NEXT")) RskBarsPlugin.media("nexttrack", 0L);
+                      else if (k.equals("DEL") && !"playing".equals(state)) teardown();
+                      if (!fg && session == null) stopSelf();
+                  } else if (!fg && session == null) {
+                      stopSelf();
+                  }
+                  return START_NOT_STICKY;
+              }
+
+              private void apply(String t, String a, String st, long p, long d, float r, boolean pv, boolean nx, boolean sk, boolean started) {
+                  title = t == null || t.length() == 0 ? "رسوخ" : t;
+                  artist = a == null ? "" : a;
+                  state = st == null ? "none" : st;
+                  pos = Math.max(0L, p);
+                  dur = Math.max(0L, d);
+                  rate = r > 0f ? r : 1f;
+                  prev = pv;
+                  next = nx;
+                  seek = sk && dur > 0L;
+                  h.removeCallbacks(idle);
+                  if ("none".equals(state)) {
+                      if (started) startFg(build(false));
+                      teardown();
+                      return;
+                  }
+                  boolean play = "playing".equals(state);
+                  ensureSession();
+                  MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                          .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                          .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                          .putString(MediaMetadata.METADATA_KEY_ALBUM, "رسوخ");
+                  if (dur > 0L) mb.putLong(MediaMetadata.METADATA_KEY_DURATION, dur);
+                  session.setMetadata(mb.build());
+                  long acts = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE;
+                  if (prev) acts |= PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+                  if (next) acts |= PlaybackState.ACTION_SKIP_TO_NEXT;
+                  if (seek) acts |= PlaybackState.ACTION_SEEK_TO;
+                  session.setPlaybackState(new PlaybackState.Builder().setActions(acts)
+                          .setState(play ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos, play ? rate : 0f, SystemClock.elapsedRealtime())
+                          .build());
+                  Notification n = build(play);
+                  if (fg) ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(ID, n);
+                  else startFg(n);
+                  if (!play) h.postDelayed(idle, 30L * 60L * 1000L);
+              }
+
+              private void startFg(Notification n) {
+                  try {
+                      if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                      else startForeground(ID, n);
+                      fg = true;
+                  } catch (Exception e) {
+                      try {
+                          ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(ID, n);
+                      } catch (Exception ignored) {
+                      }
+                  }
+              }
+
+              private void ensureSession() {
+                  if (session != null) return;
+                  session = new MediaSession(this, "rusookh");
+                  session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+                  session.setCallback(new MediaSession.Callback() {
+                      @Override
+                      public void onPlay() {
+                          RskBarsPlugin.media("play", 0L);
+                      }
+
+                      @Override
+                      public void onPause() {
+                          RskBarsPlugin.media("pause", 0L);
+                      }
+
+                      @Override
+                      public void onSkipToNext() {
+                          RskBarsPlugin.media("nexttrack", 0L);
+                      }
+
+                      @Override
+                      public void onSkipToPrevious() {
+                          RskBarsPlugin.media("previoustrack", 0L);
+                      }
+
+                      @Override
+                      public void onSeekTo(long p) {
+                          RskBarsPlugin.media("seekto", p);
+                      }
+                  });
+                  session.setActive(true);
+              }
+
+              private Notification build(boolean play) {
+                  Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
+                  ArrayList<Integer> ix = new ArrayList<Integer>();
+                  int k = 0;
+                  if (prev) {
+                      b.addAction(act(R.drawable.rsk_prev, "السابقة", "PREV"));
+                      ix.add(k++);
+                  }
+                  b.addAction(play ? act(R.drawable.rsk_pause, "إيقاف مؤقت", "PAUSE") : act(R.drawable.rsk_play, "تشغيل", "PLAY"));
+                  ix.add(k++);
+                  if (next) {
+                      b.addAction(act(R.drawable.rsk_next, "التالية", "NEXT"));
+                      ix.add(k++);
+                  }
+                  int[] compact = new int[ix.size()];
+                  for (int j = 0; j < compact.length; j++) compact[j] = ix.get(j);
+                  Notification.MediaStyle style = new Notification.MediaStyle().setShowActionsInCompactView(compact);
+                  if (session != null) style.setMediaSession(session.getSessionToken());
+                  int imm = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
+                  PendingIntent open = PendingIntent.getActivity(this, 1,
+                          new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK),
+                          PendingIntent.FLAG_UPDATE_CURRENT | imm);
+                  b.setStyle(style).setSmallIcon(R.drawable.ic_stat_rusookh).setContentTitle(title).setContentText(artist)
+                          .setLargeIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+                          .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_TRANSPORT)
+                          .setOnlyAlertOnce(true).setShowWhen(false).setOngoing(play)
+                          .setContentIntent(open).setDeleteIntent(pi("DEL"));
+                  return b.build();
+              }
+
+              private Notification.Action act(int icon, String label, String k) {
+                  return new Notification.Action.Builder(Icon.createWithResource(this, icon), label, pi(k)).build();
+              }
+
+              private PendingIntent pi(String k) {
+                  Intent i = new Intent(this, RskMediaService.class).setAction(PRE + k);
+                  int imm = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
+                  return PendingIntent.getService(this, k.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | imm);
+              }
+
+              private void teardown() {
+                  h.removeCallbacks(idle);
+                  if (session != null) {
+                      try {
+                          session.setActive(false);
+                          session.release();
+                      } catch (Exception ignored) {
+                      }
+                      session = null;
+                  }
+                  try {
+                      if (Build.VERSION.SDK_INT >= 24) stopForeground(Service.STOP_FOREGROUND_REMOVE);
+                      else stopForeground(true);
+                  } catch (Exception ignored) {
+                  }
+                  fg = false;
+                  state = "none";
+                  live = null;
+                  stopSelf();
+              }
+
+              @Override
+              public void onDestroy() {
+                  h.removeCallbacks(idle);
+                  if (session != null) {
+                      try {
+                          session.release();
+                      } catch (Exception ignored) {
+                      }
+                      session = null;
+                  }
+                  if (live == this) live = null;
+                  super.onDestroy();
+              }
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
               }
           }
           JAVA
@@ -733,6 +1039,7 @@ jobs:
           s,n=re.subn(r'\n(\s*)</activity>',r'\n\1    <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />\n\1</activity>',s,count=1)
           assert n==1,'activity not found'
           al=''.join('    <activity-alias android:name="app.rusookh.quran.Sc_%s" android:targetActivity="app.rusookh.quran.MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/sc_%s" android:roundIcon="@drawable/sc_%s" android:label="@string/sc_%s"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>\n'%(k,k,k,k) for k,_ in items)
+          al+='    <service android:name=".RskMediaService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n'
           s=s.replace('</application>',al+'</application>')
           open(man,'w',encoding='utf-8').write(s)
           PY
@@ -755,7 +1062,6 @@ jobs:
         run: |
           npm init -y >/dev/null
           npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/app@7
-          npm install --no-audit --no-fund --legacy-peer-deps @jofr/capacitor-media-session@4.0.0
           cat > capacitor.config.json <<'CFG_EOF'
           {
             "appId": "app.rusookh.quran",
