@@ -23,7 +23,11 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          ls "$ANDROID_HOME/platforms" || true
 
       - name: Write bridge and helper files
         run: |
@@ -193,7 +197,9 @@ jobs:
 
       - name: Build APK
         working-directory: app/android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Check APK contents
         run: |
@@ -211,3 +217,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "رسوخ — نسخة تجريبية ${RUN_NUM}" \
             --notes "نسخة تجريبية للأندرويد. إشعارات الصلاة والأذكار محلية. تسجيل الدخول بجوجل غير متاح فيها. إن ثبّتت نسخة تجريبية سابقة فاحذفها أولاً."
+
