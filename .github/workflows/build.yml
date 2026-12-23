@@ -56,19 +56,20 @@ jobs:
           function sig(){try{return snap()+tdy()}catch(e){return''}}
           /* نفس منطق send.js (engine.js) محاكى للأيام القادمة */
           async function build(){
-            var L=await window.RSK_ENGINE.plan(JSON.parse(snap()),Date.now(),DAYS);
+            var L=await window.RSK_ENGINE.plan(JSON.parse(snap()),Date.now()-31*60000,DAYS);
             return L.slice(0,450)}
           async function perms(){
             try{var p=await LN.checkPermissions();if(p.display!=='granted'){p=await LN.requestPermissions()}if(p.display!=='granted')return false}catch(e){return false}
               return true}
           /* الأذان: صوت قناة الإشعار. الإعداد محفوظ على الجهاز */
           function adCfg(){var c={};try{c=JSON.parse(localStorage.getItem('rsk_ad')||'{}')}catch(e){}return c}
-          var ADV={azeez:'أذان: عاقب عزيز',makkah:'أذان: الحرم المكي',fajr:'أذان الفجر'};
+          var ADV={azeez:'أذان: عاقب عزيز',makkah:'أذان: الحرم المكي',madinah:'أذان: المسجد النبوي',andrew:'أذان: Andrewler',fajr:'أذان الفجر',takbir:'تكبيرتان'};
           async function adChannels(){for(var k in ADV){try{await LN.createChannel({id:'rsk-ad-'+k,name:ADV[k],importance:5,visibility:1,vibration:true,sound:'ad_'+k+'.ogg'})}catch(e){}}}
           function adKey(n){if(String(n.tag||'').indexOf('rsk-p-')!==0)return'';var d=new Date(n.at),r=ibTm(d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate()));if(!r)return'';var m=d.getHours()*60+d.getMinutes();return['f','z','a','m','i'].filter(function(k){return Math.abs(r[k]-m)<=1})[0]||''}
-          function adApply(L){var c=adCfg();return L.filter(function(n){var k=adKey(n);n.ch=CH;if(!k)return true;var md=c[k]||'adhan';if(md==='off')return false;if(md==='adhan')n.ch='rsk-ad-'+(k==='f'?'fajr':(c.v||'azeez'));return true})}
-          window.rskAdhanReady=true;
-          window.rskAdTest=async function(v){if(!(await perms()))return false;await adChannels();await LN.schedule({notifications:[{id:2147483001,title:'تجربة الأذان',body:'اسحب شريط الإشعارات لإيقافه',channelId:'rsk-ad-'+v,smallIcon:'ic_stat_rusookh',schedule:{at:new Date(Date.now()+3000),allowWhileIdle:true}}]});return true};
+          function adApply(L){var c=adCfg(),vo=c.vo||{},of=c.of||{},now=Date.now();return L.filter(function(n){var k=adKey(n);n.ch=CH;if(k){var md=c[k]||'adhan';if(md==='off')return false;if(md==='adhan')n.ch=vo[k]==='u'&&c.u?c.u.id:'rsk-ad-'+(k==='f'?'fajr':(vo[k]&&vo[k]!=='u'?vo[k]:'azeez'));if(md==='takbir')n.ch='rsk-ad-takbir';n.at+=(+of[k]||0)*60000}return n.at>now+1000}).sort(function(x,z){return x.at-z.at})}
+          window.rskAdhanReady=2;
+          window.rskAdPick=function(){return C.Plugins.RskBars.pickAdhan()};
+          window.rskAdTest=async function(v){if(!(await perms()))return false;await adChannels();await LN.schedule({notifications:[{id:2147483001,title:'تجربة الأذان',body:'اسحب شريط الإشعارات لإيقافه',channelId:v.indexOf('rsk-')===0?v:'rsk-ad-'+v,smallIcon:'ic_stat_rusookh',schedule:{at:new Date(Date.now()+3000),allowWhileIdle:true}}]});return true};
           async function sync(force){
             if(!LN||!ready())return;
             if(busy){again=true;return}
@@ -328,6 +329,9 @@ jobs:
           get azeez 'The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3' ''
           get makkah 'Adhan,_Great_Mosque_of_Mecca_-_Jan_21,_2013.webm' ''
           get fajr 'Eid_al-Fitr_Fajr_azan_at_Malm%C3%B6_Mosque_-_19_August_2012.webm' '-t 226'
+          get madinah '33937_ejaz215_call-to-prayer-from-the-prophet-s-mo.ogg' ''
+          get andrew 'Azan.ogg' ''
+          get takbir 'The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3' '-t 11'
           # الشاشة الأولى: لون التطبيق بدل شعار Capacitor
           rm -f $RES/drawable*/splash.png 2>/dev/null || true
           cat > $RES/values/rsk_colors.xml <<'XML'
@@ -567,6 +571,49 @@ jobs:
                   JSObject o = new JSObject();
                   o.put("fresh", Ota.fresh);
                   call.resolve(o);
+              }
+
+              /* اختيار مقطع من الجهاز ليكون الأذان (أندرويد 10 فأحدث) */
+              @PluginMethod
+              public void pickAdhan(PluginCall call) {
+                  if (Build.VERSION.SDK_INT < 29) { call.reject("يحتاج أندرويد 10 أو أحدث"); return; }
+                  Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
+                  startActivityForResult(call, i, "picked");
+              }
+
+              @ActivityCallback
+              private void picked(PluginCall call, ActivityResult result) {
+                  if (call == null) return;
+                  if (result.getData() == null || result.getData().getData() == null) { call.reject("cancel"); return; }
+                  try {
+                      android.content.ContentResolver cr = getContext().getContentResolver();
+                      Uri src = result.getData().getData();
+                      String name = "صوتي", type = cr.getType(src);
+                      try (android.database.Cursor c = cr.query(src, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                          if (c != null && c.moveToFirst()) name = c.getString(0);
+                      }
+                      String id = "rsk-ad-u" + System.currentTimeMillis();
+                      android.content.ContentValues v = new android.content.ContentValues();
+                      v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, id + "-" + name);
+                      v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, type == null ? "audio/mpeg" : type);
+                      v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Notifications/Rusookh");
+                      v.put(android.provider.MediaStore.Audio.Media.IS_NOTIFICATION, 1);
+                      Uri dst = cr.insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+                      try (java.io.InputStream in = cr.openInputStream(src); java.io.OutputStream out = cr.openOutputStream(dst)) {
+                          byte[] b = new byte[65536];
+                          for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+                      }
+                      android.app.NotificationChannel ch = new android.app.NotificationChannel(id, "أذان: " + name, android.app.NotificationManager.IMPORTANCE_HIGH);
+                      ch.setSound(dst, new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build());
+                      ch.enableVibration(true);
+                      getContext().getSystemService(android.app.NotificationManager.class).createNotificationChannel(ch);
+                      JSObject o = new JSObject();
+                      o.put("id", id);
+                      o.put("name", name);
+                      call.resolve(o);
+                  } catch (Exception e) {
+                      call.reject("تعذّر استخدام هذا الملف");
+                  }
               }
 
               @PluginMethod
