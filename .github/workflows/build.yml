@@ -75,8 +75,24 @@ jobs:
           /* الضغط على الإشعار يفتح القسم المناسب */
           function go(g){if(!g)return;var F={ib:'ibOpen',az:'azOpen',mk:'mkOpen',tz:'tzOpen',md:'mdOpen',qb:'qbOpen'};if(!F[g])return;var n=0,t=setInterval(function(){if(++n>300){clearInterval(t);return}if(ready()&&document.getElementById('a')&&typeof window[F[g]]==='function'){clearInterval(t);try{window[F[g]]()}catch(e){}}},50)}
           try{LN.addListener('localNotificationActionPerformed',function(e){var x=e&&e.notification&&e.notification.extra;if(x&&x.go)go(x.go)})}catch(e){}
+          /* إذن الإشعارات للعرض في صفحة المزيد */
+          async function permState(){try{window.RSK_PERM=(await LN.checkPermissions()).display==='granted'}catch(e){}}
+          setInterval(permState,3000);
+          /* حفظ النسخة الاحتياطية عبر نافذة المشاركة */
+          window.bk=async function(){try{var P=C.Plugins,n='rusookh-backup-'+tdy()+'.json';
+            var f=await P.Filesystem.writeFile({path:n,data:JSON.stringify(S),directory:'CACHE',encoding:'utf8'});
+            await P.Share.share({title:n,files:[f.uri]})}catch(e){if(!/cancel/i.test(String(e&&e.message)))try{azToast('تعذّر حفظ النسخة')}catch(x){}}};
+          /* تنبيه بوجود نسخة أحدث */
+          async function update(){try{var R=await(await fetch('https://api.github.com/repos/omermohammed5456-collab/rusookh-app/releases?per_page=5')).json();
+            var best=null;R.forEach(function(r){var n=+String(r.tag_name).replace('test-','');if(n>window.RSK_BUILD&&r.assets[0]&&(!best||n>best.n))best={n:n,u:r.assets[0].browser_download_url}});
+            if(!best||document.getElementById('rskUp'))return;
+            var b=document.createElement('div');b.id='rskUp';b.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;display:flex;gap:8px;padding:10px;border-radius:18px;background:#0e2a24;color:#fff;font:700 14px Tajawal,sans-serif;direction:rtl';
+            var a=document.createElement('a');a.href=best.u;a.textContent='توجد نسخة أحدث · اضغط للتنزيل';a.style.cssText='flex:1;color:#fff;padding:6px';
+            var x=document.createElement('button');x.textContent='لاحقاً';x.style.cssText='border:0;border-radius:12px;padding:6px 12px';x.onclick=function(){b.remove()};
+            b.appendChild(a);b.appendChild(x);document.body.appendChild(b)}catch(e){}}
+          setTimeout(update,4000);
           /* تسجيل الدخول بجوجل غير متاح داخل التطبيق في هذه النسخة */
-          window.gin=function(){try{azToast('تسجيل الدخول بجوجل غير متاح في نسخة التطبيق التجريبية')}catch(e){}};
+          window.gin=function(){try{azToast('المزامنة بالحساب غير متاحة في التطبيق. استعمل حفظ واسترجاع النسخة')}catch(e){}};
           /* مراقبة تغيّر الإعدادات والعودة للتطبيق */
           var T0=setInterval(function(){if(ready()){clearInterval(T0);setTimeout(function(){sync(true)},1500);setInterval(function(){if(!document.hidden)sync(false)},15000)}},400);
           document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(function(){sync(true)},800)});
@@ -102,7 +118,7 @@ jobs:
            let html=(await get(SITE+'/index.html')).toString('utf8');
            const i=html.lastIndexOf('</body>');
            if(i<0||html.length<100000)throw new Error('index.html looks wrong, size '+html.length);
-           html=html.slice(0,i)+'<script src="engine.js"></script><script src="native.js"></script>'+html.slice(i);
+           html=html.slice(0,i)+'<script>window.RSK_BUILD='+(+process.env.RUN_NUM||0)+'</script><script src="engine.js"></script><script src="native.js"></script>'+html.slice(i);
            // محرّك الإشعارات: يُقتطع من send.js الحالي حتى لا يختلف عنه
            const src=(await get('https://raw.githubusercontent.com/omermohammed5456-collab/rusookh-notify/main/send.js')).toString('utf8');
            const cut=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x);if(x<0||y<0)throw new Error('send.js changed: '+a);return src.slice(x,y)};
@@ -120,6 +136,38 @@ jobs:
           return{plan:plan}})();
           `;
            fs.writeFileSync('www/engine.js',head+cut('const TR=','let LASTOK=')+cut('let n=0,np=0','/* ===== الجدولة')+tail);
+           // وضع التطبيق المستقل: كل ما يلزم داخل الـAPK
+           const swap=(a,b)=>{if(typeof a==='string'?!html.includes(a):!a.test(html))throw new Error('index.html changed: '+a);html=html.replace(a,()=>b)};
+           const put=(f,b)=>{fs.mkdirSync(path.dirname('www/'+f),{recursive:true});fs.writeFileSync('www/'+f,b)};
+           const pool=async(list,fn)=>{let i=0;await Promise.all(Array.from({length:12},async()=>{while(i<list.length){const x=list[i++];for(let t=1;;t++){try{await fn(x);break}catch(e){if(t>=4)throw e;await new Promise(r=>setTimeout(r,1500*t))}}}}))};
+           html=html.replace(/<script src="https:\/\/www\.gstatic\.com\/firebasejs\/[^"]+"><\/script>/g,'');
+           swap('if(CLOUD){try{initAuth();',"if(window.Capacitor){LOC=true;try{S=JSON.parse(localStorage.getItem('rsk'))}catch(x){}setTimeout(function(){R()},0)}else if(CLOUD){try{initAuth();");
+           swap('function pst(){',"function pst(){if(window.RSK_NATIVE)return window.RSK_PERM===false?'الإشعارات غير مسموحة. اضغط الزر، أو فعّلها من إعدادات الجوال.':'الإشعارات مفعّلة على هذا الجهاز، وتعمل بدون حساب أو إنترنت.';");
+           swap("U?(ps()?'مفعّلة':'غير مفعّلة'):'سجّل الدخول أولاً'","window.RSK_NATIVE?(window.RSK_PERM===false?'غير مسموحة':'مفعّلة'):U?(ps()?'مفعّلة':'غير مفعّلة'):'سجّل الدخول أولاً'");
+           swap("${ps()?'<button class=\"rs\" style=\"margin-top:8px\" onclick=\"pOff()\">","${window.RSK_NATIVE?'<button class=\"go\" onclick=\"rskNativeSync(true)\">تحديث الإشعارات</button>':ps()?'<button class=\"rs\" style=\"margin-top:8px\" onclick=\"pOff()\">");
+           // الخطوط
+           const UA={headers:{'User-Agent':'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'}};
+           const cr=await fetch('https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;700&family=Tajawal:wght@400;500;700&display=swap',UA);
+           if(!cr.ok)throw new Error('fonts css '+cr.status);
+           let css=await cr.text();const fu=[...new Set(css.match(/https:\/\/fonts\.gstatic\.com\/[^)]+/g)||[])];
+           if(!fu.length)throw new Error('no fonts found');
+           for(let k=0;k<fu.length;k++){put('gf/'+k+'.woff2',await get(fu[k]));css=css.split(fu[k]).join('gf/'+k+'.woff2')}
+           put('fonts.css',css);
+           html=html.replace(/<link[^>]*fonts\.(googleapis|gstatic)\.com[^>]*>/g,'').replace(/<link rel="preconnect" href="https:\/\/www\.gstatic\.com"[^>]*>/,'');
+           swap('</head>','<link rel="stylesheet" href="fonts.css"></head>');
+           // الأذكار
+           put('az.json',await get('https://cdn.jsdelivr.net/gh/rn0x/hisn_almuslim_json@main/hisn_almuslim.json'));
+           swap('AZDIR=[',"AZDIR=['/az.json',");
+           // الصرف وصور السماء وأيقونات الاختصارات
+           const files=['quranic-corpus-morphology-0.4.txt','sc-mk.png','sc-az.png','sc-tz.png','sc-ib.png'];
+           for(const k of 'ndmuek')files.push('sky-'+k+'.jpg','sky-'+k+'c.jpg');
+           // المصحف العادي كاملاً
+           const fl=JSON.parse((await get(SITE+'/mushaf/fonts.json')).toString('utf8'));
+           put('mushaf/fonts.json',JSON.stringify(fl));
+           for(const f of fl)files.push('mushaf/fonts-woff2/'+f);
+           for(let n=1;n<=604;n++)files.push('mushaf/pages/'+String(n).padStart(3,'0')+'.json');
+           await pool(files,async f=>{const b=await get(SITE+'/'+f);if(b.slice(0,15).toString().toLowerCase().startsWith('<!doctype'))throw new Error('missing '+f);put(f,b)});
+           console.log('offline files',files.length);
            fs.writeFileSync('www/index.html',html);
            fs.copyFileSync('native.js','www/native.js');
            let man={};try{man=JSON.parse((await get(SITE+'/manifest.webmanifest')).toString('utf8'))}catch(e){console.log('no manifest',e.message)}
@@ -285,7 +333,7 @@ jobs:
         working-directory: app
         run: |
           npm init -y >/dev/null
-          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/filesystem@7 @capacitor/share@7
           cat > capacitor.config.json <<'CFG_EOF'
           {
             "appId": "app.rusookh.quran",
