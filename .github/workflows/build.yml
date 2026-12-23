@@ -14,6 +14,12 @@ jobs:
       SITE: https://rusookh.omermohammed5456.workers.dev
       RUN_NUM: ${{ github.run_number }}
     steps:
+      - name: Check signing password
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: |
+          if [ ${#KS_PASS} -lt 20 ]; then echo "::error::أضف السر KS_PASS بطول ٢٠ حرفاً على الأقل"; exit 1; fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -54,8 +60,7 @@ jobs:
             return L.slice(0,450)}
           async function perms(){
             try{var p=await LN.checkPermissions();if(p.display!=='granted'){p=await LN.requestPermissions()}if(p.display!=='granted')return false}catch(e){return false}
-            try{if(LN.checkExactNotificationSetting){var s=await LN.checkExactNotificationSetting();if(s&&s.exact_alarm==='denied'&&LN.changeExactNotificationSetting)await LN.changeExactNotificationSetting()}}catch(e){}
-            return true}
+              return true}
           async function sync(force){
             if(!LN||!ready())return;
             if(busy){again=true;return}
@@ -75,6 +80,33 @@ jobs:
           /* الضغط على الإشعار يفتح القسم المناسب */
           function go(g){if(!g)return;var F={ib:'ibOpen',az:'azOpen',mk:'mkOpen',tz:'tzOpen',md:'mdOpen',qb:'qbOpen'};if(!F[g])return;var n=0,t=setInterval(function(){if(++n>300){clearInterval(t);return}if(ready()&&document.getElementById('a')&&typeof window[F[g]]==='function'){clearInterval(t);try{window[F[g]]()}catch(e){}}},50)}
           try{LN.addListener('localNotificationActionPerformed',function(e){var x=e&&e.notification&&e.notification.extra;if(x&&x.go)go(x.go)})}catch(e){}
+          /* شاشة «اجعل الإشعارات تصل» */
+          var GT=null;
+          function gclose(){var e=document.getElementById('rskG');if(!e)return false;e.remove();clearInterval(GT);try{localStorage.setItem('rsk_guide','1')}catch(x){}sync(true);return true}
+          window.rskGuide=function(){if(document.getElementById('rskG')||!SB)return;
+            var e=document.createElement('div');e.id='rskG';e.dir='rtl';
+            e.style.cssText='position:fixed;inset:0;z-index:2147483000;overflow:auto;background:var(--bg,#0e2a24);color:var(--ink,#fff);font-family:Tajawal,sans-serif;padding:20px 16px';
+            var B='width:100%;border:0;border-radius:16px;padding:14px;margin-top:10px;font:700 16px Tajawal,sans-serif;';
+            var C1='background:var(--card,#163a32);color:inherit;border:1px solid var(--line,#345);';
+            e.innerHTML='<h2 style="margin:0 0 6px">اجعل الإشعارات تصل</h2><p style="color:var(--mut,#9ab);line-height:1.8">فعّل الثلاثة ليصلك تنبيه الصلاة والتذكير في وقته.</p><div id="rskGL"></div>'+
+              '<p style="color:var(--mut,#9ab);line-height:1.8">في أجهزة شاومي وهواوي وأوبو: افتح إعدادات التطبيق وفعّل «التشغيل التلقائي» واسمح بالعمل في الخلفية.</p>'+
+              '<button data-w="app" style="'+B+C1+'">إعدادات التطبيق</button><button data-w="test" style="'+B+C1+'">جرّب إشعاراً بعد ٢٠ ثانية</button>'+
+              '<button data-w="done" style="'+B+'background:var(--pri,#0f6b55);color:#fff">تم</button>';
+            function draw(){SB.status().then(function(st){var L=[['notif','السماح بالإشعارات'],['exact','المنبّهات الدقيقة'],['battery','استثناء من توفير البطارية']];
+              var h=L.map(function(a){return '<button data-w="'+a[0]+'" style="'+B+C1+'text-align:start">'+(st[a[0]]?'✓ ':'○ ')+a[1]+(st[a[0]]?'':' · اضغط للتفعيل')+'</button>'}).join('');
+              var l=document.getElementById('rskGL');if(l&&l.dataset.h!==h){l.dataset.h=h;l.innerHTML=h}}).catch(function(){})}
+            e.addEventListener('click',async function(ev){var b=ev.target.closest('button');if(!b)return;var w=b.dataset.w;
+              if(w==='done')return gclose();
+              if(w==='notif'){try{var r=await LN.requestPermissions();if(r.display==='granted'){draw();return}}catch(x){}}
+              if(w==='test'){try{await LN.schedule({notifications:[{id:2147483000,title:'اختبار رسوخ ✓',body:'وصل الإشعار بنجاح',channelId:CH,smallIcon:'ic_stat_rusookh',schedule:{at:new Date(Date.now()+20000),allowWhileIdle:true}}]});b.textContent='سيصلك خلال ٢٠ ثانية · يمكنك إغلاق التطبيق'}catch(x){b.textContent='تعذّر الإرسال'}return}
+              SB.open({what:w}).catch(function(){})});
+            document.body.appendChild(e);draw();GT=setInterval(draw,1500)};
+          /* تظهر مرة واحدة بعد اختيار الخطة */
+          var G0=setInterval(function(){var seen=null;try{seen=localStorage.getItem('rsk_guide')}catch(x){}if(seen){clearInterval(G0);return}if(ready()){clearInterval(G0);setTimeout(window.rskGuide,2500)}},1000);
+          /* إيماءة/زر الرجوع: خطوة للخلف مثل المتصفح، ومن الرئيسية يُصغَّر التطبيق */
+          var AP=C.Plugins&&C.Plugins.App;
+          if(AP)AP.addListener('backButton',function(e){if(gclose())return;if(e&&e.canGoBack)window.history.back();else AP.minimizeApp()});
+
           /* إذن الإشعارات للعرض في صفحة المزيد */
           async function permState(){try{window.RSK_PERM=(await LN.checkPermissions()).display==='granted'}catch(e){}}
           setInterval(permState,3000);
@@ -84,7 +116,7 @@ jobs:
             await P.Share.share({title:n,files:[f.uri]})}catch(e){if(!/cancel/i.test(String(e&&e.message)))try{azToast('تعذّر حفظ النسخة')}catch(x){}}};
           /* تنبيه بوجود نسخة أحدث */
           async function update(){try{var R=await(await fetch('https://api.github.com/repos/omermohammed5456-collab/rusookh-app/releases?per_page=5')).json();
-            var best=null;R.forEach(function(r){var n=+String(r.tag_name).replace('test-','');if(n>window.RSK_BUILD&&r.assets[0]&&(!best||n>best.n))best={n:n,u:r.assets[0].browser_download_url}});
+            var best=null;R.forEach(function(r){var n=+String(r.tag_name).replace(/\D/g,'');if(n>window.RSK_BUILD&&r.assets[0]&&(!best||n>best.n))best={n:n,u:r.assets[0].browser_download_url}});
             if(!best||document.getElementById('rskUp'))return;
             var b=document.createElement('div');b.id='rskUp';b.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;display:flex;gap:8px;padding:10px;border-radius:18px;background:#0e2a24;color:#fff;font:700 14px Tajawal,sans-serif;direction:rtl';
             var a=document.createElement('a');a.href=best.u;a.textContent='توجد نسخة أحدث · اضغط للتنزيل';a.style.cssText='flex:1;color:#fff;padding:6px';
@@ -144,7 +176,7 @@ jobs:
            swap('if(CLOUD){try{initAuth();',"if(window.Capacitor){LOC=true;try{S=JSON.parse(localStorage.getItem('rsk'))}catch(x){}setTimeout(function(){R()},0)}else if(CLOUD){try{initAuth();");
            swap('function pst(){',"function pst(){if(window.RSK_NATIVE)return window.RSK_PERM===false?'الإشعارات غير مسموحة. اضغط الزر، أو فعّلها من إعدادات الجوال.':'الإشعارات مفعّلة على هذا الجهاز، وتعمل بدون حساب أو إنترنت.';");
            swap("U?(ps()?'مفعّلة':'غير مفعّلة'):'سجّل الدخول أولاً'","window.RSK_NATIVE?(window.RSK_PERM===false?'غير مسموحة':'مفعّلة'):U?(ps()?'مفعّلة':'غير مفعّلة'):'سجّل الدخول أولاً'");
-           swap("${ps()?'<button class=\"rs\" style=\"margin-top:8px\" onclick=\"pOff()\">","${window.RSK_NATIVE?'<button class=\"go\" onclick=\"rskNativeSync(true)\">تحديث الإشعارات</button>':ps()?'<button class=\"rs\" style=\"margin-top:8px\" onclick=\"pOff()\">");
+           swap("${ps()?'<button class=\"rs\" style=\"margin-top:8px\" onclick=\"pOff()\">","${window.RSK_NATIVE?'<button class=\"go\" onclick=\"rskGuide()\">اجعل الإشعارات تصل</button>':ps()?'<button class=\"rs\" style=\"margin-top:8px\" onclick=\"pOff()\">");
            // الخطوط
            const UA={headers:{'User-Agent':'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'}};
            const cr=await fetch('https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;700&family=Tajawal:wght@400;500;700&display=swap',UA);
@@ -188,7 +220,7 @@ jobs:
           python3 - "$MAN" <<'PY'
           import sys,re
           p=sys.argv[1];s=open(p,encoding='utf-8').read()
-          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK']
+          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS']
           add=''.join('    <uses-permission android:name="android.permission.%s" />\n'%x for x in perms if 'android.permission.%s"'%x not in s)
           i=s.index('<application')
           s=s[:i]+add+'    '+s[i:] if add else s
@@ -247,6 +279,14 @@ jobs:
           package app.rusookh.quran;
 
           import android.app.Activity;
+          import android.app.AlarmManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.PowerManager;
+          import android.provider.Settings;
+          import androidx.core.app.NotificationManagerCompat;
+          import com.getcapacitor.JSObject;
           import android.graphics.Color;
           import android.os.Build;
           import android.view.View;
@@ -292,6 +332,32 @@ jobs:
               }
 
               @PluginMethod
+              public void status(PluginCall call) {
+                  Context c = getContext();
+                  JSObject o = new JSObject();
+                  o.put("notif", NotificationManagerCompat.from(c).areNotificationsEnabled());
+                  o.put("exact", Build.VERSION.SDK_INT < 31 || ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).canScheduleExactAlarms());
+                  o.put("battery", ((PowerManager) c.getSystemService(Context.POWER_SERVICE)).isIgnoringBatteryOptimizations(c.getPackageName()));
+                  call.resolve(o);
+              }
+
+              @PluginMethod
+              public void open(PluginCall call) {
+                  String w = call.getString("what", "app");
+                  Uri pkg = Uri.parse("package:" + getContext().getPackageName());
+                  Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg);
+                  if ("battery".equals(w)) i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg);
+                  if ("exact".equals(w) && Build.VERSION.SDK_INT >= 31) i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg);
+                  if ("notif".equals(w) && Build.VERSION.SDK_INT >= 26) i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+                  try {
+                      getActivity().startActivity(i);
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject(e.getMessage());
+                  }
+              }
+
+              @PluginMethod
               public void set(PluginCall call) {
                   final String color = call.getString("color", "#0e2a24");
                   final boolean f = Boolean.TRUE.equals(call.getBoolean("full", false));
@@ -320,7 +386,7 @@ jobs:
           JAVA
           # رقم الإصدار
           G=$A/app/build.gradle
-          sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUM:-1}/; s/versionName \"[^\"]*\"/versionName \"test-${RUN_NUM:-1}\"/" "$G"
+          sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUM:-1}/; s/versionName \"[^\"]*\"/versionName \"1.0.${RUN_NUM:-1}\"/" "$G"
           echo "patched OK"
           PATCH_EOF
           chmod +x patch-android.sh
@@ -333,7 +399,7 @@ jobs:
         working-directory: app
         run: |
           npm init -y >/dev/null
-          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/filesystem@7 @capacitor/share@7
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/app@7
           cat > capacitor.config.json <<'CFG_EOF'
           {
             "appId": "app.rusookh.quran",
@@ -351,21 +417,43 @@ jobs:
         working-directory: app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Check APK contents
         run: |
-          APK=app/android/app/build/outputs/apk/debug/app-debug.apk
+          APK=app/android/app/build/outputs/apk/release/app-release-unsigned.apk
           ls -l "$APK"
           unzip -l "$APK" | grep -E "assets/public/(index.html|native.js|engine.js)" 
           unzip -p "$APK" assets/public/index.html | grep -c 'native.js'
+
+      - name: Sign APK with the permanent key
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          KEY="repos/$GITHUB_REPOSITORY/contents/release.p12.enc"
+          ENC="-aes-256-cbc -pbkdf2 -iter 600000 -pass env:KS_PASS"
+          if gh api "$KEY" -H "Accept: application/vnd.github.raw" > ks.enc 2> err.txt; then
+            openssl enc -d $ENC -in ks.enc -out ks.p12
+          elif grep -q "HTTP 404" err.txt; then
+            keytool -genkeypair -keystore ks.p12 -storetype PKCS12 -storepass:env KS_PASS -alias rsk -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Rusookh"
+            openssl enc $ENC -salt -in ks.p12 -out ks.enc
+            gh api -X PUT "$KEY" -f message="مفتاح التوقيع (مشفّر) - لا تحذفه" -f content="$(base64 -w0 ks.enc)" > /dev/null
+          else
+            cat err.txt; exit 1
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -p -f 4 app/android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          "$BT/apksigner" sign --ks ks.p12 --ks-key-alias rsk --ks-pass env:KS_PASS --key-pass env:KS_PASS --out rusookh.apk aligned.apk
+          "$BT/apksigner" verify rusookh.apk
+          rm -f ks.p12
 
       - name: Publish release with APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/android/app/build/outputs/apk/debug/app-debug.apk "rusookh-test-${RUN_NUM}.apk"
-          gh release create "test-${RUN_NUM}" "rusookh-test-${RUN_NUM}.apk" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "رسوخ — نسخة تجريبية ${RUN_NUM}" \
-            --notes "نسخة تجريبية للأندرويد. كل الإشعارات محلية. تسجيل الدخول بجوجل غير متاح فيها. إن ثبّتت نسخة تجريبية سابقة فاحذفها أولاً."
+          gh release create "v${RUN_NUM}" rusookh.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "رسوخ — الإصدار ${RUN_NUM}" \
+            --notes "تطبيق رسوخ للأندرويد. يعمل بلا إنترنت وإشعاراته على الجهاز."
