@@ -103,6 +103,19 @@ jobs:
             document.body.appendChild(e);draw();GT=setInterval(draw,1500)};
           /* تظهر مرة واحدة بعد اختيار الخطة */
           var G0=setInterval(function(){var seen=null;try{seen=localStorage.getItem('rsk_guide')}catch(x){}if(seen){clearInterval(G0);return}if(ready()){clearInterval(G0);setTimeout(window.rskGuide,2500)}},1000);
+          /* وضع التطبيق (بلا حساب) وبطاقة الإشعارات، دون تعديل index.html */
+          window.pst=function(){return window.RSK_PERM===false?'الإشعارات غير مسموحة. اضغط الزر، أو فعّلها من إعدادات الجوال.':'الإشعارات مفعّلة على هذا الجهاز، وتعمل بدون حساب أو إنترنت.'};
+          var mrS0=window.mrS;
+          if(mrS0)window.mrS=function(k,t,sub,body){if(k==='n'){sub=window.RSK_PERM===false?'غير مسموحة':'مفعّلة';
+            body='<div class="bn">'+window.pst()+'</div><button class="go" onclick="rskGuide()">اجعل الإشعارات تصل</button><div style="margin-top:10px">'+ntUI()+'</div>'}
+            return mrS0.call(this,k,t,sub,body)};
+          try{LOC=true;AUTH=true;S=JSON.parse(localStorage.getItem('rsk'));R()}catch(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)}
+          /* نبلغ أندرويد أن الواجهة فتحت سليمة، وإلا يرجع للنسخة السابقة */
+          setTimeout(function(){var a=document.getElementById('a');if(SB&&a&&a.children.length)SB.ok().catch(function(){})},1500);
+          var HID=0;
+          document.addEventListener('visibilitychange',function(){if(document.hidden){HID=Date.now();return}
+            if(SB&&HID&&Date.now()-HID>18e5)SB.pending().then(function(r){if(r&&r.fresh)location.reload()}).catch(function(){})});
+
           /* إيماءة/زر الرجوع: خطوة للخلف مثل المتصفح، ومن الرئيسية يُصغَّر التطبيق */
           var AP=C.Plugins&&C.Plugins.App;
           if(AP)AP.addListener('backButton',function(e){if(gclose())return;if(e&&e.canGoBack)window.history.back();else AP.minimizeApp()});
@@ -147,7 +160,8 @@ jobs:
            if(!SITE)throw new Error('SITE missing');
            const get=async u=>{const r=await fetch(u,{redirect:'follow'});if(!r.ok)throw new Error(u+' -> HTTP '+r.status);return Buffer.from(await r.arrayBuffer())};
            fs.mkdirSync('www',{recursive:true});
-           let html=(await get(SITE+'/index.html')).toString('utf8');
+           const rawIndex=await get(SITE+'/index.html');
+           let html=rawIndex.toString('utf8');
            const i=html.lastIndexOf('</body>');
            if(i<0||html.length<100000)throw new Error('index.html looks wrong, size '+html.length);
            html=html.slice(0,i)+'<script>window.RSK_BUILD='+(+process.env.RUN_NUM||0)+'</script><script src="engine.js"></script><script src="native.js"></script>'+html.slice(i);
@@ -172,24 +186,16 @@ jobs:
            const swap=(a,b)=>{if(typeof a==='string'?!html.includes(a):!a.test(html))throw new Error('index.html changed: '+a);html=html.replace(a,()=>b)};
            const put=(f,b)=>{fs.mkdirSync(path.dirname('www/'+f),{recursive:true});fs.writeFileSync('www/'+f,b)};
            const pool=async(list,fn)=>{let i=0;await Promise.all(Array.from({length:12},async()=>{while(i<list.length){const x=list[i++];for(let t=1;;t++){try{await fn(x);break}catch(e){if(t>=4)throw e;await new Promise(r=>setTimeout(r,1500*t))}}}}))};
-           html=html.replace(/<script src="https:\/\/www\.gstatic\.com\/firebasejs\/[^"]+"><\/script>/g,'');
-           swap('if(CLOUD){try{initAuth();',"if(window.Capacitor){LOC=true;try{S=JSON.parse(localStorage.getItem('rsk'))}catch(x){}setTimeout(function(){R()},0)}else if(CLOUD){try{initAuth();");
-           swap('function pst(){',"function pst(){if(window.RSK_NATIVE)return window.RSK_PERM===false?'الإشعارات غير مسموحة. اضغط الزر، أو فعّلها من إعدادات الجوال.':'الإشعارات مفعّلة على هذا الجهاز، وتعمل بدون حساب أو إنترنت.';");
-           swap("U?(ps()?'مفعّلة':'غير مفعّلة'):'سجّل الدخول أولاً'","window.RSK_NATIVE?(window.RSK_PERM===false?'غير مسموحة':'مفعّلة'):U?(ps()?'مفعّلة':'غير مفعّلة'):'سجّل الدخول أولاً'");
-           swap("${ps()?'<button class=\"rs\" style=\"margin-top:8px\" onclick=\"pOff()\">","${window.RSK_NATIVE?'<button class=\"go\" onclick=\"rskGuide()\">اجعل الإشعارات تصل</button>':ps()?'<button class=\"rs\" style=\"margin-top:8px\" onclick=\"pOff()\">");
            // الخطوط
            const UA={headers:{'User-Agent':'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'}};
            const cr=await fetch('https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;700&family=Tajawal:wght@400;500;700&display=swap',UA);
            if(!cr.ok)throw new Error('fonts css '+cr.status);
            let css=await cr.text();const fu=[...new Set(css.match(/https:\/\/fonts\.gstatic\.com\/[^)]+/g)||[])];
            if(!fu.length)throw new Error('no fonts found');
-           for(let k=0;k<fu.length;k++){put('gf/'+k+'.woff2',await get(fu[k]));css=css.split(fu[k]).join('gf/'+k+'.woff2')}
+           for(let k=0;k<fu.length;k++){put('gf/'+k+'.woff2',await get(fu[k]));css=css.split(fu[k]).join('https://localhost/gf/'+k+'.woff2')}
            put('fonts.css',css);
-           html=html.replace(/<link[^>]*fonts\.(googleapis|gstatic)\.com[^>]*>/g,'').replace(/<link rel="preconnect" href="https:\/\/www\.gstatic\.com"[^>]*>/,'');
-           swap('</head>','<link rel="stylesheet" href="fonts.css"></head>');
            // الأذكار
            put('az.json',await get('https://cdn.jsdelivr.net/gh/rn0x/hisn_almuslim_json@main/hisn_almuslim.json'));
-           swap('AZDIR=[',"AZDIR=['/az.json',");
            // الصرف وصور السماء وأيقونات الاختصارات
            const files=['quranic-corpus-morphology-0.4.txt','sc-mk.png','sc-az.png','sc-tz.png','sc-ib.png'];
            for(const k of 'ndmuek')files.push('sky-'+k+'.jpg','sky-'+k+'c.jpg');
@@ -200,7 +206,12 @@ jobs:
            for(let n=1;n<=604;n++)files.push('mushaf/pages/'+String(n).padStart(3,'0')+'.json');
            await pool(files,async f=>{const b=await get(SITE+'/'+f);if(b.slice(0,15).toString().toLowerCase().startsWith('<!doctype'))throw new Error('missing '+f);put(f,b)});
            console.log('offline files',files.length);
+           // ملفات يستعملها التحديث التلقائي على الجهاز
+           put('engine_head.js',head);put('engine_tail.js',tail);
+           put('tags.html','<script>window.RSK_BUILD='+(+process.env.RUN_NUM||0)+'</script><script src="engine.js"></script><script src="native.js"></script>');
+           put('base.txt',require('crypto').createHash('sha256').update(rawIndex).update(Buffer.from(src,'utf8')).digest('hex'));
            fs.writeFileSync('www/index.html',html);
+
            fs.copyFileSync('native.js','www/native.js');
            let man={};try{man=JSON.parse((await get(SITE+'/manifest.webmanifest')).toString('utf8'))}catch(e){console.log('no manifest',e.message)}
            fs.writeFileSync('www/manifest.webmanifest',JSON.stringify(man));
@@ -264,14 +275,33 @@ jobs:
           package app.rusookh.quran;
 
           import android.os.Bundle;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebView;
           import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebViewClient;
 
           public class MainActivity extends BridgeActivity {
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(RskBarsPlugin.class);
+                  Ota.boot(this);
                   super.onCreate(savedInstanceState);
                   RskBarsPlugin.setup(this);
+                  bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                          WebResourceResponse r = Ota.handle(getApplicationContext(), request);
+                          return r != null ? r : super.shouldInterceptRequest(view, request);
+                      }
+                  });
+                  bridge.getWebView().loadUrl(bridge.getLocalUrl());
+              }
+
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  Ota.check(getApplicationContext());
               }
           }
           JAVA
@@ -358,6 +388,19 @@ jobs:
               }
 
               @PluginMethod
+              public void ok(PluginCall call) {
+                  Ota.ok(getContext());
+                  call.resolve();
+              }
+
+              @PluginMethod
+              public void pending(PluginCall call) {
+                  JSObject o = new JSObject();
+                  o.put("fresh", Ota.fresh);
+                  call.resolve(o);
+              }
+
+              @PluginMethod
               public void set(PluginCall call) {
                   final String color = call.getString("color", "#0e2a24");
                   final boolean f = Boolean.TRUE.equals(call.getBoolean("full", false));
@@ -384,9 +427,190 @@ jobs:
               }
           }
           JAVA
+          cat > "$J/Ota.java" <<'JAVA'
+          package app.rusookh.quran;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.net.Uri;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import androidx.webkit.WebViewFeature;
+          import java.io.ByteArrayInputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.security.MessageDigest;
+          import java.util.HashMap;
+          import java.util.Map;
+
+          /* تحديث الواجهة من الموقع دون APK جديد، مع رجوع للنسخة المضمّنة إن فشلت */
+          final class Ota {
+              static final String SITE = "https://rusookh.omermohammed5456.workers.dev/";
+              static final String SEND = "https://raw.githubusercontent.com/omermohammed5456-collab/rusookh-notify/main/send.js";
+              static volatile boolean fresh = false;
+              private static boolean served = false, counted = false, busy = false;
+              private static long last = 0;
+
+              private static File dir(Context c) {
+                  File d = new File(c.getFilesDir(), "ota");
+                  d.mkdirs();
+                  return d;
+              }
+
+              private static SharedPreferences pref(Context c) {
+                  return c.getSharedPreferences("rsk_ota", 0);
+              }
+
+              private static synchronized void clear(Context c) {
+                  new File(dir(c), "index.html").delete();
+                  new File(dir(c), "engine.js").delete();
+              }
+
+              static void boot(Context c) {
+                  counted = false;
+                  SharedPreferences p = pref(c);
+                  long code = 0;
+                  try {
+                      code = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime;
+                  } catch (Exception ignored) {}
+                  if (p.getLong("installed", 0) != code) {
+                      clear(c);
+                      p.edit().clear().putLong("installed", code).commit();
+                  } else if (p.getInt("tries", 0) >= 2) {
+                      clear(c);
+                      p.edit().putString("bad", p.getString("hash", "")).remove("hash").putInt("tries", 0).commit();
+                  }
+              }
+
+              static void ok(Context c) {
+                  pref(c).edit().putInt("tries", 0).commit();
+              }
+
+              private static WebResourceResponse reply(String type, InputStream in) {
+                  Map<String, String> h = new HashMap<>();
+                  h.put("Access-Control-Allow-Origin", "*");
+                  h.put("Cache-Control", "no-cache");
+                  return new WebResourceResponse(type, "utf-8", 200, "OK", h, in);
+              }
+
+              static synchronized WebResourceResponse handle(Context c, WebResourceRequest r) {
+                  try {
+                      Uri u = r.getUrl();
+                      String host = u.getHost(), path = u.getPath();
+                      if (host == null || path == null) return null;
+                      if (host.equals("www.gstatic.com") && path.startsWith("/firebasejs/"))
+                          return reply("application/javascript", new ByteArrayInputStream(new byte[0]));
+                      if (host.equals("fonts.googleapis.com")) return reply("text/css", c.getAssets().open("public/fonts.css"));
+                      if (path.endsWith("/hisn_almuslim.json")) return reply("application/json", c.getAssets().open("public/az.json"));
+                      if (!host.equals("localhost")) return null;
+                      if (path.equals("/") || path.equals("/index.html")) {
+                          File f = new File(dir(c), "index.html");
+                          served = f.exists() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+                          fresh = false;
+                          if (!served) return null;
+                          if (!counted) {
+                              counted = true;
+                              pref(c).edit().putInt("tries", pref(c).getInt("tries", 0) + 1).commit();
+                          }
+                          return reply("text/html", new FileInputStream(f));
+                      }
+                      if (path.equals("/engine.js") && served)
+                          return reply("application/javascript", new FileInputStream(new File(dir(c), "engine.js")));
+                  } catch (Exception ignored) {}
+                  return null;
+              }
+
+              static synchronized void check(Context c) {
+                  long now = System.currentTimeMillis();
+                  if (busy || now - last < 600000) return;
+                  busy = true;
+                  new Thread(() -> {
+                      try {
+                          update(c);
+                          last = System.currentTimeMillis();
+                      } catch (Exception ignored) {
+                      } finally {
+                          busy = false;
+                      }
+                  }).start();
+              }
+
+              private static byte[] read(InputStream in) throws Exception {
+                  try (InputStream s = in; ByteArrayOutputStream o = new ByteArrayOutputStream()) {
+                      byte[] b = new byte[16384];
+                      for (int n; (n = s.read(b)) > 0; ) o.write(b, 0, n);
+                      return o.toByteArray();
+                  }
+              }
+
+              private static byte[] get(String url) throws Exception {
+                  HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+                  h.setConnectTimeout(20000);
+                  h.setReadTimeout(30000);
+                  h.setUseCaches(false);
+                  if (h.getResponseCode() != 200) throw new Exception("HTTP " + h.getResponseCode());
+                  return read(h.getInputStream());
+              }
+
+              private static String asset(Context c, String n) throws Exception {
+                  return new String(read(c.getAssets().open("public/" + n)), StandardCharsets.UTF_8);
+              }
+
+              private static String part(String s, String a, String b) throws Exception {
+                  int x = s.indexOf(a), y = x < 0 ? -1 : s.indexOf(b, x);
+                  if (y < 0) throw new Exception("send.js changed: " + a);
+                  return s.substring(x, y);
+              }
+
+              private static void write(File f, String s) throws Exception {
+                  try (FileOutputStream o = new FileOutputStream(f)) {
+                      o.write(s.getBytes(StandardCharsets.UTF_8));
+                  }
+              }
+
+              private static void update(Context c) throws Exception {
+                  byte[] index = get(SITE), send = get(SEND);
+                  String html = new String(index, StandardCharsets.UTF_8), js = new String(send, StandardCharsets.UTF_8);
+                  int end = html.lastIndexOf("</body>");
+                  if (html.length() < 100000 || end < 0 || !html.trim().endsWith("</html>") || !html.contains("function R(")) return;
+                  MessageDigest md = MessageDigest.getInstance("SHA-256");
+                  md.update(index);
+                  md.update(send);
+                  StringBuilder sb = new StringBuilder();
+                  for (byte b : md.digest()) sb.append(String.format("%02x", b));
+                  String hash = sb.toString();
+                  SharedPreferences p = pref(c);
+                  if (hash.equals(p.getString("bad", "")) || hash.equals(p.getString("hash", ""))) return;
+                  if (hash.equals(asset(c, "base.txt").trim())) {
+                      clear(c);
+                      p.edit().putString("hash", hash).commit();
+                      return;
+                  }
+                  String engine = asset(c, "engine_head.js") + part(js, "const TR=", "let LASTOK=")
+                          + part(js, "let n=0,np=0", "/* ===== الجدولة") + asset(c, "engine_tail.js");
+                  String page = html.substring(0, end) + asset(c, "tags.html") + html.substring(end);
+                  File d = dir(c), t1 = new File(d, "index.tmp"), t2 = new File(d, "engine.tmp");
+                  write(t1, page);
+                  write(t2, engine);
+                  synchronized (Ota.class) {
+                      if (!t2.renameTo(new File(d, "engine.js")) || !t1.renameTo(new File(d, "index.html"))) return;
+                      p.edit().putString("hash", hash).putInt("tries", 0).commit();
+                      fresh = true;
+                  }
+              }
+          }
+          JAVA
           # رقم الإصدار
           G=$A/app/build.gradle
           sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUM:-1}/; s/versionName \"[^\"]*\"/versionName \"1.0.${RUN_NUM:-1}\"/" "$G"
+          sed -i '/^dependencies {/a\    implementation "androidx.webkit:webkit:1.12.1"' "$G"
+          grep -q 'androidx.webkit' "$G"
           echo "patched OK"
           PATCH_EOF
           chmod +x patch-android.sh
