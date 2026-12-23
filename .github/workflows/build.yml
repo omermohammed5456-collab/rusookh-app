@@ -118,7 +118,7 @@ jobs:
           if(mrS0)window.mrS=function(k,t,sub,body){if(k==='n'){sub=window.RSK_PERM===false?'غير مسموحة':'مفعّلة';
             body='<div class="bn">'+window.pst()+'</div><button class="go" onclick="rskGuide()">اجعل الإشعارات تصل</button><div style="margin-top:10px">'+ntUI()+'</div>'}
             return mrS0.call(this,k,t,sub,body)};
-          try{LOC=true;AUTH=true;S=JSON.parse(localStorage.getItem('rsk'));R()}catch(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)}
+          try{if(!localStorage.getItem('rsk_signed')){LOC=true;AUTH=true;S=JSON.parse(localStorage.getItem('rsk'));R()}}catch(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)}
           /* نبلغ أندرويد أن الواجهة فتحت سليمة، وإلا يرجع للنسخة السابقة */
           setTimeout(function(){var a=document.getElementById('a');if(SB&&a&&a.children.length)SB.ok().catch(function(){})},1500);
           var HID=0;
@@ -145,8 +145,18 @@ jobs:
             var x=document.createElement('button');x.textContent='لاحقاً';x.style.cssText='border:0;border-radius:12px;padding:6px 12px';x.onclick=function(){b.remove()};
             b.appendChild(a);b.appendChild(x);document.body.appendChild(b)}catch(e){}}
           setTimeout(update,4000);
-          /* تسجيل الدخول بجوجل غير متاح داخل التطبيق في هذه النسخة */
-          window.gin=function(){try{azToast('المزامنة بالحساب غير متاحة في التطبيق. استعمل حفظ واسترجاع النسخة')}catch(e){}};
+          /* تسجيل الدخول بحساب جوجل عبر أندرويد */
+          window.gin=async function(){try{var r=await C.Plugins.RskBars.google({client:window.RSK_GCLIENT});
+            await au.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(r.idToken))}
+            catch(e){try{azToast('تعذّر تسجيل الدخول: '+(e&&(e.message||e.code)||e))}catch(x){}}};
+          try{if(au)au.onAuthStateChanged(function(u){if(u)localStorage.setItem('rsk_signed','1');else localStorage.removeItem('rsk_signed')})}catch(e){}
+          /* أيقونات مستقلة (اختيارية) */
+          var ICN=[['mk','المصحف'],['az','الأذكار'],['tz','المسبحة'],['ib','العبادات']],ICS={};
+          function icHtml(){return ICN.map(function(a){return '<button class="rs" style="margin-top:8px" onclick="rskIcon(\''+a[0]+'\')">'+(ICS[a[0]]?'✓ أيقونة '+a[1]+' مضافة · اضغط للإزالة':'إضافة أيقونة '+a[1])+'</button>'}).join('')}
+          window.rskIcon=async function(k){try{await C.Plugins.RskBars.icon({k:k,on:!ICS[k]});ICS[k]=!ICS[k];R();azToast(ICS[k]?'ستجدها في قائمة التطبيقات':'أزيلت الأيقونة')}catch(e){azToast('تعذّر التغيير')}};
+          if(C.Plugins.RskBars)C.Plugins.RskBars.icons().then(function(r){ICS=r||{}}).catch(function(){});
+          var mrS1=window.mrS;
+          if(mrS1)window.mrS=function(k,t,sub,body){if(k==='w')body+='<h4>أيقونات مستقلة</h4>'+icHtml();return mrS1.call(this,k,t,sub,body)};
           /* مراقبة تغيّر الإعدادات والعودة للتطبيق */
           var T0=setInterval(function(){if(ready()){clearInterval(T0);setTimeout(function(){sync(true)},1500);setInterval(function(){if(!document.hidden)sync(false)},15000)}},400);
           document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(function(){sync(true)},800)});
@@ -173,7 +183,7 @@ jobs:
            let html=rawIndex.toString('utf8');
            const i=html.lastIndexOf('</body>');
            if(i<0||html.length<100000)throw new Error('index.html looks wrong, size '+html.length);
-           html=html.slice(0,i)+'<script>window.RSK_BUILD='+(+process.env.RUN_NUM||0)+'</script><script src="engine.js"></script><script src="native.js"></script>'+html.slice(i);
+           html=html.slice(0,i)+'<script>window.RSK_BUILD='+(+process.env.RUN_NUM||0)+'</script><script src="engine.js"></script><script src="gclient.js"></script><script src="native.js"></script>'+html.slice(i);
            // محرّك الإشعارات: يُقتطع من send.js الحالي حتى لا يختلف عنه
            const src=(await get('https://raw.githubusercontent.com/omermohammed5456-collab/rusookh-notify/main/send.js')).toString('utf8');
            const cut=(a,b)=>{const x=src.indexOf(a),y=src.indexOf(b,x);if(x<0||y<0)throw new Error('send.js changed: '+a);return src.slice(x,y)};
@@ -215,9 +225,15 @@ jobs:
            for(let n=1;n<=604;n++)files.push('mushaf/pages/'+String(n).padStart(3,'0')+'.json');
            await pool(files,async f=>{const b=await get(SITE+'/'+f);if(b.slice(0,15).toString().toLowerCase().startsWith('<!doctype'))throw new Error('missing '+f);put(f,b)});
            console.log('offline files',files.length);
+           for(const n of ['app','auth','firestore'])put('fb/firebase-'+n+'-compat.js',await get('https://www.gstatic.com/firebasejs/10.12.2/firebase-'+n+'-compat.js'));
+           const key=(html.match(/apiKey:"([^"]+)"/)||[])[1];
+           const ar=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key='+key,{method:'POST',headers:{'Content-Type':'application/json',Referer:SITE+'/'},body:JSON.stringify({providerId:'google.com',continueUri:SITE})});
+           const aj=await ar.json(),cid=aj.authUri&&new URL(aj.authUri).searchParams.get('client_id');
+           if(!cid)throw new Error('no google client id: '+JSON.stringify(aj.error||aj));
+           put('gclient.js','window.RSK_GCLIENT='+JSON.stringify(cid)+';');
            // ملفات يستعملها التحديث التلقائي على الجهاز
            put('engine_head.js',head);put('engine_tail.js',tail);
-           put('tags.html','<script>window.RSK_BUILD='+(+process.env.RUN_NUM||0)+'</script><script src="engine.js"></script><script src="native.js"></script>');
+           put('tags.html','<script>window.RSK_BUILD='+(+process.env.RUN_NUM||0)+'</script><script src="engine.js"></script><script src="gclient.js"></script><script src="native.js"></script>');
            put('base.txt',require('crypto').createHash('sha256').update(rawIndex).update(Buffer.from(src,'utf8')).digest('hex'));
            fs.writeFileSync('www/index.html',html);
 
@@ -295,6 +311,7 @@ jobs:
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(RskBarsPlugin.class);
                   Ota.boot(this);
+                  route(getIntent());
                   super.onCreate(savedInstanceState);
                   RskBarsPlugin.setup(this);
                   bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
@@ -305,6 +322,21 @@ jobs:
                       }
                   });
                   bridge.getWebView().loadUrl(bridge.getLocalUrl());
+              }
+
+              @Override
+              protected void onNewIntent(android.content.Intent intent) {
+                  route(intent);
+                  super.onNewIntent(intent);
+              }
+
+              private void route(android.content.Intent i) {
+                  if (i == null || i.getComponent() == null) return;
+                  String n = i.getComponent().getClassName();
+                  int x = n.indexOf(".Sc_");
+                  if (x < 0) return;
+                  i.setAction(android.content.Intent.ACTION_VIEW);
+                  i.setData(android.net.Uri.parse("rusookh://go/" + n.substring(x + 4)));
               }
 
               @Override
@@ -341,6 +373,14 @@ jobs:
           import com.getcapacitor.PluginCall;
           import com.getcapacitor.PluginMethod;
           import com.getcapacitor.annotation.CapacitorPlugin;
+          import com.getcapacitor.annotation.ActivityCallback;
+          import androidx.activity.result.ActivityResult;
+          import android.content.ComponentName;
+          import android.content.pm.PackageManager;
+          import com.google.android.gms.auth.api.signin.GoogleSignIn;
+          import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+          import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+          import com.google.android.gms.common.api.ApiException;
 
           @CapacitorPlugin(name = "RskBars")
           public class RskBarsPlugin extends Plugin {
@@ -394,6 +434,44 @@ jobs:
                   } catch (Exception e) {
                       call.reject(e.getMessage());
                   }
+              }
+
+              @PluginMethod
+              public void google(PluginCall call) {
+                  GoogleSignInClient g = GoogleSignIn.getClient(getActivity(), new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                          .requestIdToken(call.getString("client", "")).requestEmail().build());
+                  g.signOut().addOnCompleteListener(t -> startActivityForResult(call, g.getSignInIntent(), "signed"));
+              }
+
+              @ActivityCallback
+              private void signed(PluginCall call, ActivityResult result) {
+                  if (call == null) return;
+                  try {
+                      JSObject o = new JSObject();
+                      o.put("idToken", GoogleSignIn.getSignedInAccountFromIntent(result.getData()).getResult(ApiException.class).getIdToken());
+                      call.resolve(o);
+                  } catch (ApiException e) {
+                      call.reject("رمز " + e.getStatusCode());
+                  }
+              }
+
+              private ComponentName alias(String k) {
+                  return new ComponentName(getContext().getPackageName(), "app.rusookh.quran.Sc_" + k);
+              }
+
+              @PluginMethod
+              public void icons(PluginCall call) {
+                  JSObject o = new JSObject();
+                  for (String k : new String[] {"mk", "az", "tz", "ib"})
+                      o.put(k, getContext().getPackageManager().getComponentEnabledSetting(alias(k)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED);
+                  call.resolve(o);
+              }
+
+              @PluginMethod
+              public void icon(PluginCall call) {
+                  int state = Boolean.TRUE.equals(call.getBoolean("on", false)) ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+                  getContext().getPackageManager().setComponentEnabledSetting(alias(call.getString("k", "mk")), state, PackageManager.DONT_KILL_APP);
+                  call.resolve();
               }
 
               @PluginMethod
@@ -513,9 +591,12 @@ jobs:
                       Uri u = r.getUrl();
                       String host = u.getHost(), path = u.getPath();
                       if (host == null || path == null) return null;
-                      if (host.equals("www.gstatic.com") && path.startsWith("/firebasejs/"))
-                          return reply("application/javascript", new ByteArrayInputStream(new byte[0]));
-                      if (host.equals("fonts.googleapis.com")) return reply("text/css", c.getAssets().open("public/fonts.css"));
+                      if (host.equals("www.gstatic.com") && path.startsWith("/firebasejs/")) {
+                  String n = path.substring(path.lastIndexOf('/') + 1);
+                  if (n.equals("firebase-messaging-compat.js")) return reply("application/javascript", new ByteArrayInputStream(new byte[0]));
+                  return reply("application/javascript", c.getAssets().open("public/fb/" + n));
+              }
+              if (host.equals("fonts.googleapis.com")) return reply("text/css", c.getAssets().open("public/fonts.css"));
                       if (path.endsWith("/hisn_almuslim.json")) return reply("application/json", c.getAssets().open("public/az.json"));
                       if (!host.equals("localhost")) return null;
                       if (path.equals("/") || path.equals("/index.html")) {
@@ -630,12 +711,15 @@ jobs:
           s=open(man,encoding='utf-8').read()
           s,n=re.subn(r'\n(\s*)</activity>',r'\n\1    <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />\n\1</activity>',s,count=1)
           assert n==1,'activity not found'
+          al=''.join('    <activity-alias android:name="app.rusookh.quran.Sc_%s" android:targetActivity="app.rusookh.quran.MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/sc_%s" android:roundIcon="@drawable/sc_%s" android:label="@string/sc_%s"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>\n'%(k,k,k,k) for k,_ in items)
+          s=s.replace('</application>',al+'</application>')
           open(man,'w',encoding='utf-8').write(s)
           PY
           # رقم الإصدار
           G=$A/app/build.gradle
           sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUM:-1}/; s/versionName \"[^\"]*\"/versionName \"1.0.${RUN_NUM:-1}\"/" "$G"
           sed -i '/^dependencies {/a\    implementation "androidx.webkit:webkit:1.12.1"' "$G"
+          sed -i '/^dependencies {/a\    implementation "com.google.android.gms:play-services-auth:21.2.0"' "$G"
           grep -q 'androidx.webkit' "$G"
           echo "patched OK"
           PATCH_EOF
