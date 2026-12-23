@@ -61,6 +61,14 @@ jobs:
           async function perms(){
             try{var p=await LN.checkPermissions();if(p.display!=='granted'){p=await LN.requestPermissions()}if(p.display!=='granted')return false}catch(e){return false}
               return true}
+          /* الأذان: صوت قناة الإشعار. الإعداد محفوظ على الجهاز */
+          function adCfg(){var c={};try{c=JSON.parse(localStorage.getItem('rsk_ad')||'{}')}catch(e){}return c}
+          var ADV={azeez:'أذان: عاقب عزيز',makkah:'أذان: الحرم المكي',fajr:'أذان الفجر'};
+          async function adChannels(){for(var k in ADV){try{await LN.createChannel({id:'rsk-ad-'+k,name:ADV[k],importance:5,visibility:1,vibration:true,sound:'ad_'+k+'.ogg'})}catch(e){}}}
+          function adKey(n){if(String(n.tag||'').indexOf('rsk-p-')!==0)return'';var d=new Date(n.at),r=ibTm(d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate()));if(!r)return'';var m=d.getHours()*60+d.getMinutes();return['f','z','a','m','i'].filter(function(k){return Math.abs(r[k]-m)<=1})[0]||''}
+          function adApply(L){var c=adCfg();return L.filter(function(n){var k=adKey(n);n.ch=CH;if(!k)return true;var md=c[k]||'adhan';if(md==='off')return false;if(md==='adhan')n.ch='rsk-ad-'+(k==='f'?'fajr':(c.v||'azeez'));return true})}
+          window.rskAdhanReady=true;
+          window.rskAdTest=async function(v){if(!(await perms()))return false;await adChannels();await LN.schedule({notifications:[{id:2147483001,title:'تجربة الأذان',body:'اسحب شريط الإشعارات لإيقافه',channelId:'rsk-ad-'+v,smallIcon:'ic_stat_rusookh',schedule:{at:new Date(Date.now()+3000),allowWhileIdle:true}}]});return true};
           async function sync(force){
             if(!LN||!ready())return;
             if(busy){again=true;return}
@@ -69,11 +77,12 @@ jobs:
             try{
               if(!(await perms()))return;
               try{await LN.createChannel({id:CH,name:'تنبيهات رسوخ',description:'الصلاة والأذكار والورد والتذكيرات',importance:5,visibility:1,vibration:true,lights:true})}catch(e){}
-              var L=await build(),H=JSON.stringify(L);
+              await adChannels();
+              var L=adApply(await build()),H=JSON.stringify(L);
               if(!force&&H===LASTH){LASTSIG=sg;busy=false;return}
               var pend=await LN.getPending(),old=((pend&&pend.notifications)||[]).filter(function(n){return +n.id<2147483000});
               if(old.length)await LN.cancel({notifications:old.map(function(n){return{id:n.id}})});
-              if(L.length)await LN.schedule({notifications:L.map(function(n){return{id:n.id,title:n.title,body:n.body,channelId:CH,smallIcon:'ic_stat_rusookh',largeBody:n.body,schedule:{at:new Date(n.at),allowWhileIdle:true},extra:{go:n.go}}})});
+              if(L.length)await LN.schedule({notifications:L.map(function(n){return{id:n.id,title:n.title,body:n.body,channelId:n.ch,smallIcon:'ic_stat_rusookh',largeBody:n.body,schedule:{at:new Date(n.at),allowWhileIdle:true},extra:{go:n.go}}})});
               LASTSIG=sg;LASTH=H;window.RSK_NATIVE_LAST={n:L.length,at:Date.now()};
             }catch(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)}
             busy=false;if(again){again=false;setTimeout(function(){sync(false)},500)}}
@@ -215,7 +224,7 @@ jobs:
            const tail=`
           async function plan(S,from,days){
             var out=[],P={t:['sim']},tags=[],cur=0;
-            var io={send:async function(tk,title,body,tag){if(cur>from+5000){var k=tags.indexOf(tag);if(k<0)k=tags.push(tag)-1;out.push({id:Math.floor((cur+72e5)/864e5)*100+k,title:title,body:body,at:cur,go:optFor(tag).go||''})}return[]},save:async function(u){Object.assign(P,u)}};
+            var io={send:async function(tk,title,body,tag){if(cur>from+5000){var k=tags.indexOf(tag);if(k<0)k=tags.push(tag)-1;out.push({id:Math.floor((cur+72e5)/864e5)*100+k,title:title,body:body,at:cur,tag:tag,go:optFor(tag).go||''})}return[]},save:async function(u){Object.assign(P,u)}};
             var start=Math.floor((from+72e5)/864e5)*864e5-72e5,end=from+days*864e5,i=0;
             for(cur=start;cur<end;cur+=60000){setClock(cur);await runUser(P,S,io);if(++i%720===0)await new Promise(function(r){setTimeout(r,0)})}
             return out}
@@ -312,6 +321,13 @@ jobs:
           cat > $RES/drawable/rsk_prev.xml <<'XML2'
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M6,6h2v12H6zM9.5,12l8.5,6V6z"/></vector>
           XML2
+          # تسجيلات الأذان من ويكيميديا كومنز (CC)
+          which ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg >/dev/null; }
+          mkdir -p $RES/raw
+          get(){ curl -fsSL --retry 5 --retry-delay 10 -A 'RusookhBuild/1.0 (github.com/omermohammed5456-collab/rusookh-app)' -o "/tmp/$1.src" "https://commons.wikimedia.org/wiki/Special:FilePath/$2"; ffmpeg -loglevel error -y -i "/tmp/$1.src" $3 -vn -ac 1 -c:a libvorbis -q:a 3 "$RES/raw/ad_$1.ogg"; ls -l "$RES/raw/ad_$1.ogg"; }
+          get azeez 'The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3' ''
+          get makkah 'Adhan,_Great_Mosque_of_Mecca_-_Jan_21,_2013.webm' ''
+          get fajr 'Eid_al-Fitr_Fajr_azan_at_Malm%C3%B6_Mosque_-_19_August_2012.webm' '-t 226'
           # الشاشة الأولى: لون التطبيق بدل شعار Capacitor
           rm -f $RES/drawable*/splash.png 2>/dev/null || true
           cat > $RES/values/rsk_colors.xml <<'XML'
