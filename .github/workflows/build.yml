@@ -105,6 +105,14 @@ jobs:
           var T0=setInterval(function(){if(ready()){clearInterval(T0);setTimeout(function(){sync(true)},1500);setInterval(function(){if(!document.hidden)sync(false)},15000)}},400);
           document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(function(){sync(true)},800)});
 
+          /* شريط النظام: يختفي في المصحف فقط ويظهر في باقي التطبيق */
+          var SB=C.Plugins&&C.Plugins.StatusBar,SBH=null;
+          function sbar(force){if(!SB)return;var r=document.getElementById('mr'),h=!!(r&&!r.hidden);if(!force&&h===SBH)return;SBH=h;
+            var no=function(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)};
+            if(h)SB.hide().catch(no);else{SB.show().catch(no);SB.setStyle({style:'DARK'}).catch(no)}}
+          setInterval(function(){sbar(false)},250);
+          document.addEventListener('visibilitychange',function(){if(!document.hidden)sbar(true)});
+
           /* شريط اختبار (للنسخة التجريبية فقط): عدد المجدول + خطأ + إشعار بعد ٢٠ ثانية */
           (function(){
             var el=null;
@@ -178,6 +186,14 @@ jobs:
           <resources><color name="rsk_bg">#0E2A24</color></resources>
           XML
           if [ -f $RES/values/styles.xml ]; then sed -i 's#@drawable/splash#@color/rsk_bg#g' $RES/values/styles.xml; fi
+          # لون الخلفية خلف شريط النظام
+          python3 - "$RES/values/styles.xml" <<'PY'
+          import sys,re
+          p=sys.argv[1];s=open(p,encoding='utf-8').read()
+          s,n=re.subn(r'(<style name="AppTheme\.NoActionBar"[^>]*>)',r'\1\n        <item name="android:windowBackground">@color/rsk_bg</item>',s)
+          assert n==1,'AppTheme.NoActionBar not found'
+          open(p,'w',encoding='utf-8').write(s)
+          PY
           # رقم الإصدار
           G=$A/app/build.gradle
           sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUM:-1}/; s/versionName \"[^\"]*\"/versionName \"test-${RUN_NUM:-1}\"/" "$G"
@@ -193,14 +209,14 @@ jobs:
         working-directory: app
         run: |
           npm init -y >/dev/null
-          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/status-bar@7
           cat > capacitor.config.json <<'CFG_EOF'
           {
             "appId": "app.rusookh.quran",
             "appName": "رسوخ",
             "webDir": "www",
             "server": { "androidScheme": "https" },
-            "android": { "allowMixedContent": false }
+            "android": { "allowMixedContent": false, "adjustMarginsForEdgeToEdge": "auto" }
           }
           CFG_EOF
           npx cap add android
