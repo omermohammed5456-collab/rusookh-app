@@ -104,6 +104,18 @@ jobs:
           /* مراقبة تغيّر الإعدادات والعودة للتطبيق */
           var T0=setInterval(function(){if(ready()){clearInterval(T0);setTimeout(function(){sync(true)},1500);setInterval(function(){if(!document.hidden)sync(false)},15000)}},400);
           document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(function(){sync(true)},800)});
+
+          /* شريط اختبار (للنسخة التجريبية فقط): عدد المجدول + خطأ + إشعار بعد ٢٠ ثانية */
+          (function(){
+            var el=null;
+            function mk(){if(el||!document.body)return;el=document.createElement('button');el.id='rskNT';el.type='button';
+              el.style.cssText='position:fixed;left:8px;bottom:8px;z-index:2147483000;background:rgba(14,42,36,.88);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:7px 12px;font:600 12px Tajawal,sans-serif;max-width:78vw;text-align:start';
+              el.onclick=async function(){try{var at=new Date(Date.now()+20000);await LN.schedule({notifications:[{id:2147483000,title:'اختبار رسوخ ✓',body:'وصل الإشعار المحلي بنجاح',channelId:CH,smallIcon:'ic_stat_rusookh',schedule:{at:at,allowWhileIdle:true}}]});el.dataset.t=Date.now()}catch(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)}upd()};
+              document.body.appendChild(el);upd()}
+            function upd(){if(!el)return;var l=window.RSK_NATIVE_LAST,e=window.RSK_NATIVE_ERR,t=+el.dataset.t||0;
+              el.textContent=(e?'خطأ: '+e.slice(0,60):(l?'مجدول: '+AD(l.n)+' إشعاراً':'جارٍ التجهيز…'))+(t&&Date.now()-t<30000?' · سيصلك اختبار خلال ٢٠ ثانية':' · اضغط للاختبار')}
+            setInterval(function(){mk();upd()},3000);
+          })();
           })();
           NATIVE_EOF
           cat > prep.js <<'PREP_EOF'
@@ -217,4 +229,3 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "رسوخ — نسخة تجريبية ${RUN_NUM}" \
             --notes "نسخة تجريبية للأندرويد. إشعارات الصلاة والأذكار محلية. تسجيل الدخول بجوجل غير متاح فيها. إن ثبّتت نسخة تجريبية سابقة فاحذفها أولاً."
-
