@@ -105,25 +105,15 @@ jobs:
           var T0=setInterval(function(){if(ready()){clearInterval(T0);setTimeout(function(){sync(true)},1500);setInterval(function(){if(!document.hidden)sync(false)},15000)}},400);
           document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(function(){sync(true)},800)});
 
-          /* شريط النظام: يختفي في المصحف فقط ويظهر في باقي التطبيق */
-          var SB=C.Plugins&&C.Plugins.StatusBar,SBH=null;
-          function sbar(force){if(!SB)return;var r=document.getElementById('mr'),h=!!(r&&!r.hidden);if(!force&&h===SBH)return;SBH=h;
-            var no=function(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)};
-            if(h)SB.hide().catch(no);else{SB.show().catch(no);SB.setStyle({style:'DARK'}).catch(no)}}
-          setInterval(function(){sbar(false)},250);
+          /* شريط النظام: بلون التطبيق مثل الويب، ويختفي في المصحف */
+          var SB=C.Plugins&&C.Plugins.RskBars,SBK='',cx=document.createElement('canvas').getContext('2d');
+          function sbar(force){if(!SB)return;var r=document.getElementById('mr'),t=document.querySelector('meta[name=theme-color]');
+            cx.fillStyle='#0e2a24';if(t&&t.content)cx.fillStyle=t.content.trim();
+            var o={color:cx.fillStyle,full:!!(r&&!r.hidden)},k=o.color+o.full;if(!force&&k===SBK)return;SBK=k;
+            SB.set(o).catch(function(){SBK=''})}
+          setInterval(function(){sbar(false)},200);
           document.addEventListener('visibilitychange',function(){if(!document.hidden)sbar(true)});
 
-          /* شريط اختبار (للنسخة التجريبية فقط): عدد المجدول + خطأ + إشعار بعد ٢٠ ثانية */
-          (function(){
-            var el=null;
-            function mk(){if(el||!document.body)return;el=document.createElement('button');el.id='rskNT';el.type='button';
-              el.style.cssText='position:fixed;left:8px;bottom:8px;z-index:2147483000;background:rgba(14,42,36,.88);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:7px 12px;font:600 12px Tajawal,sans-serif;max-width:78vw;text-align:start';
-              el.onclick=async function(){try{var at=new Date(Date.now()+20000);await LN.schedule({notifications:[{id:2147483000,title:'اختبار رسوخ ✓',body:'وصل الإشعار المحلي بنجاح',channelId:CH,smallIcon:'ic_stat_rusookh',schedule:{at:at,allowWhileIdle:true}}]});el.dataset.t=Date.now()}catch(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)}upd()};
-              document.body.appendChild(el);upd()}
-            function upd(){if(!el)return;var l=window.RSK_NATIVE_LAST,e=window.RSK_NATIVE_ERR,t=+el.dataset.t||0;
-              el.textContent=(e?'خطأ: '+e.slice(0,60):(l?'مجدول: '+AD(l.n)+' إشعاراً':'جارٍ التجهيز…'))+(t&&Date.now()-t<30000?' · سيصلك اختبار خلال ٢٠ ثانية':' · اضغط للاختبار')}
-            setInterval(function(){mk();upd()},3000);
-          })();
           })();
           NATIVE_EOF
           cat > prep.js <<'PREP_EOF'
@@ -194,6 +184,99 @@ jobs:
           assert n==1,'AppTheme.NoActionBar not found'
           open(p,'w',encoding='utf-8').write(s)
           PY
+          # كود أندرويد: شريط النظام بلون التطبيق، وملء الشاشة في المصحف
+          J=$A/app/src/main/java/app/rusookh/quran
+          test -f "$J/MainActivity.java"
+          cat > "$J/MainActivity.java" <<'JAVA'
+          package app.rusookh.quran;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(RskBarsPlugin.class);
+                  super.onCreate(savedInstanceState);
+                  RskBarsPlugin.setup(this);
+              }
+          }
+          JAVA
+          cat > "$J/RskBarsPlugin.java" <<'JAVA'
+          package app.rusookh.quran;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.os.Build;
+          import android.view.View;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import androidx.core.graphics.ColorUtils;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          @CapacitorPlugin(name = "RskBars")
+          public class RskBarsPlugin extends Plugin {
+              private static boolean full = false;
+
+              static void setup(Activity a) {
+                  Window w = a.getWindow();
+                  WindowCompat.setDecorFitsSystemWindows(w, false);
+                  w.setStatusBarColor(Color.TRANSPARENT);
+                  w.setNavigationBarColor(Color.TRANSPARENT);
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      w.setStatusBarContrastEnforced(false);
+                      w.setNavigationBarContrastEnforced(false);
+                  }
+                  if (Build.VERSION.SDK_INT >= 28) {
+                      WindowManager.LayoutParams lp = w.getAttributes();
+                      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      w.setAttributes(lp);
+                  }
+                  View root = a.findViewById(android.R.id.content);
+                  ViewCompat.setOnApplyWindowInsetsListener(root, (v, in) -> {
+                      Insets s = in.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                      Insets k = in.getInsets(WindowInsetsCompat.Type.ime());
+                      if (full) v.setPadding(0, 0, 0, k.bottom);
+                      else v.setPadding(s.left, s.top, s.right, Math.max(s.bottom, k.bottom));
+                      return WindowInsetsCompat.CONSUMED;
+                  });
+              }
+
+              @PluginMethod
+              public void set(PluginCall call) {
+                  final String color = call.getString("color", "#0e2a24");
+                  final boolean f = Boolean.TRUE.equals(call.getBoolean("full", false));
+                  getActivity().runOnUiThread(() -> {
+                      try {
+                          int c = Color.parseColor(color);
+                          Window w = getActivity().getWindow();
+                          View root = getActivity().findViewById(android.R.id.content);
+                          full = f;
+                          root.setBackgroundColor(c);
+                          WindowInsetsControllerCompat ic = WindowCompat.getInsetsController(w, w.getDecorView());
+                          boolean light = ColorUtils.calculateLuminance(c) > 0.5;
+                          ic.setAppearanceLightStatusBars(light);
+                          ic.setAppearanceLightNavigationBars(light);
+                          ic.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                          if (f) ic.hide(WindowInsetsCompat.Type.systemBars());
+                          else ic.show(WindowInsetsCompat.Type.systemBars());
+                          ViewCompat.requestApplyInsets(root);
+                          call.resolve();
+                      } catch (Exception e) {
+                          call.reject(e.getMessage());
+                      }
+                  });
+              }
+          }
+          JAVA
           # رقم الإصدار
           G=$A/app/build.gradle
           sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUM:-1}/; s/versionName \"[^\"]*\"/versionName \"test-${RUN_NUM:-1}\"/" "$G"
@@ -209,14 +292,14 @@ jobs:
         working-directory: app
         run: |
           npm init -y >/dev/null
-          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/status-bar@7
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7
           cat > capacitor.config.json <<'CFG_EOF'
           {
             "appId": "app.rusookh.quran",
             "appName": "رسوخ",
             "webDir": "www",
             "server": { "androidScheme": "https" },
-            "android": { "allowMixedContent": false, "adjustMarginsForEdgeToEdge": "auto" }
+            "android": { "allowMixedContent": false }
           }
           CFG_EOF
           npx cap add android
