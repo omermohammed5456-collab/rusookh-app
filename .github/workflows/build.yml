@@ -114,7 +114,7 @@ jobs:
             ['loadedmetadata','durationchange','seeked','ratechange'].forEach(function(n){a.addEventListener(n,function(){if(aud===a)push()})})}
           try{hook(typeof MDA!=='undefined'?MDA:null)}catch(e){}try{hook(typeof VAA!=='undefined'?VAA:null)}catch(e){}
           P.addListener('media',function(e){var a=e&&e.action,f=H[a];
-            try{if(f)f({action:a,seekTime:e.seekTime});else if(aud&&(a==='play'||a==='pause'))aud[a]()}catch(x){err(x)}}).catch(err);
+            try{if(f)f({action:a,seekTime:e.seekTime});else if(aud&&(a==='play'||a==='pause'))aud[a]()}catch(x){err(x)}});
           })();
           /* شاشة «اجعل الإشعارات تصل» */
           var GT=null;
