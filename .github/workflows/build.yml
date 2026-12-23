@@ -85,6 +85,27 @@ jobs:
           function sc(u){var m=/^rusookh:\/\/go\/(mk|az|tz|ib)$/.exec(u||'');if(m)go(m[1])}
           if(C.Plugins&&C.Plugins.App){C.Plugins.App.addListener('appUrlOpen',function(e){sc(e&&e.url)});
             C.Plugins.App.getLaunchUrl().then(function(r){if(r&&r.url&&!sessionStorage.getItem('rsk_sc')){sessionStorage.setItem('rsk_sc','1');sc(r.url)}}).catch(function(){})}
+          /* مشغّل الإشعارات وشاشة القفل: يحاكي navigator.mediaSession فوق إضافة أندرويد */
+          (function(){var M=C.Plugins&&C.Plugins.MediaSession;if(!M)return;
+          var meta=null,st='none',tmr=0,last=0,ART='';
+          function quiet(p){if(p&&p.catch)p.catch(function(e){window.RSK_NATIVE_ERR='media: '+(e&&e.message)})}
+          function art(){if(ART)return ART;try{var c=document.createElement('canvas');c.width=c.height=512;var x=c.getContext('2d'),g=x.createLinearGradient(0,0,512,512);
+            g.addColorStop(0,'#12795c');g.addColorStop(1,'#062a20');x.fillStyle=g;x.fillRect(0,0,512,512);
+            x.translate(256,230);x.fillStyle='#e8b95b';for(var i=0;i<2;i++){x.fillRect(-105,-105,210,210);x.rotate(Math.PI/4)}
+            x.rotate(-Math.PI/2);x.fillStyle='#0a4535';x.beginPath();x.arc(0,0,78,0,7);x.fill();
+            x.fillStyle='#fff';x.font='700 76px sans-serif';x.textAlign='center';x.direction='rtl';x.fillText('رسوخ',0,230);ART=c.toDataURL('image/png')}catch(e){}return ART}
+          function state(v){clearTimeout(tmr);var go=function(){if(v===st)return;st=v;quiet(M.setPlaybackState({playbackState:v}))};if(v==='playing')go();else tmr=setTimeout(go,700)}
+          var shim={get metadata(){return meta},set metadata(m){meta=m;if(!m){state('none');return}var a=art();quiet(M.setMetadata({title:m.title||'رسوخ',artist:m.artist||'',album:m.album||'رسوخ',artwork:a?[{src:a,sizes:'512x512',type:'image/png'}]:[]}))},
+            get playbackState(){return st},set playbackState(v){state(v)},
+            setActionHandler:function(a,f){quiet(M.setActionHandler({action:a},f?function(d){f(d||{action:a})}:null))},setPositionState:function(o){quiet(M.setPositionState(o||{}))}};
+          try{Object.defineProperty(navigator,'mediaSession',{configurable:true,value:shim})}catch(e){return}
+          if(!window.MediaMetadata)window.MediaMetadata=function(o){Object.assign(this,o)};
+          function hook(a){if(!a)return;var pos=function(){if(isFinite(a.duration)&&a.duration>0)quiet(M.setPositionState({duration:a.duration,position:Math.min(a.currentTime,a.duration),playbackRate:a.playbackRate||1}))};
+            a.addEventListener('play',function(){state('playing');setTimeout(function(){shim.setActionHandler('seekto',function(d){if(isFinite(d.seekTime))a.currentTime=d.seekTime})},0)});
+            a.addEventListener('pause',function(){if(a.currentSrc)state('paused')});a.addEventListener('loadedmetadata',pos);a.addEventListener('seeked',pos);
+            a.addEventListener('timeupdate',function(){if(Date.now()-last>5000){last=Date.now();pos()}})}
+          try{hook(typeof MDA!=='undefined'?MDA:null)}catch(e){}try{hook(typeof VAA!=='undefined'?VAA:null)}catch(e){}
+          })();
           /* شاشة «اجعل الإشعارات تصل» */
           var GT=null;
           function gclose(){var e=document.getElementById('rskG');if(!e)return false;e.remove();clearInterval(GT);try{localStorage.setItem('rsk_guide','1')}catch(x){}sync(true);return true}
@@ -256,7 +277,7 @@ jobs:
           python3 - "$MAN" <<'PY'
           import sys,re
           p=sys.argv[1];s=open(p,encoding='utf-8').read()
-          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS']
+          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK']
           add=''.join('    <uses-permission android:name="android.permission.%s" />\n'%x for x in perms if 'android.permission.%s"'%x not in s)
           i=s.index('<application')
           s=s[:i]+add+'    '+s[i:] if add else s
@@ -734,6 +755,7 @@ jobs:
         run: |
           npm init -y >/dev/null
           npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/filesystem@7 @capacitor/share@7 @capacitor/app@7
+          npm install --no-audit --no-fund --legacy-peer-deps @jofr/capacitor-media-session@4.0.0
           cat > capacitor.config.json <<'CFG_EOF'
           {
             "appId": "app.rusookh.quran",
