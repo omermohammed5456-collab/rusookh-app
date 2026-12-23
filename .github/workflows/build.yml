@@ -1,0 +1,213 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SITE: https://rusookh.omermohammed5456.workers.dev
+      RUN_NUM: ${{ github.run_number }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Write bridge and helper files
+        run: |
+          mkdir -p app && cd app
+          cat > native.js <<'NATIVE_EOF'
+          /* رسوخ — جسر الإشعارات المحلية لنسخة الأندرويد (Capacitor). لا يعمل في المتصفح ولا يغيّر شيئاً هناك. */
+          (function(){
+          var C=window.Capacitor;
+          if(!C||typeof C.isNativePlatform!=='function'||!C.isNativePlatform())return;
+          var LN=C.Plugins&&C.Plugins.LocalNotifications;
+          window.RSK_NATIVE=true;
+          var DAYS=14,CH='rsk-main',PN={f:'الفجر',z:'الظهر',a:'العصر',m:'المغرب',i:'العشاء'},LASTSIG='',busy=false,again=false;
+          function p2(n){return(n<10?'0':'')+n}
+          function AD(s){return String(s).replace(/[0-9]/g,function(d){return'٠١٢٣٤٥٦٧٨٩'[d]})}
+          function f12(t){var h=Math.floor(t/60),m=t%60;return AD((h%12||12)+':'+p2(m))+(h<12?' ص':' م')}
+          function quiet(m,nt){if(!nt||!nt.z)return false;var a=+nt.zs>=0?+nt.zs:1380,b=+nt.ze>=0?+nt.ze:300;return a>b?(m>=a||m<b):(m>=a&&m<b)}
+          function ready(){return typeof S!=='undefined'&&S&&typeof ibTm==='function'}
+          /* مدخلات الجدولة فقط — إذا لم تتغير لا نعيد الجدولة */
+          function sig(){try{var td=typeof tdy==='function'?tdy():'';return JSON.stringify([S.nt,S.ib&&S.ib.pr,S.azm,((S.az||{}).dn||{})[td],td])}catch(e){return''}}
+          function build(){
+            var nt=Object.assign({},S.nt||{}),pr=(S.ib||{}).pr||null,out=[],now=Date.now();
+            var offDev=function(y,m,d){return-new Date(y,m-1,d,12).getTimezoneOffset()/60};
+            var hasP=!!(pr&&pr.on&&nt.p!==0);
+            var base=new Date();
+            /* تاريخ اليوم في توقيت موقع الصلاة (أو الجهاز إن لم يُضبط موقع) */
+            var o0=pr?ibTz(pr.tz,base.getUTCFullYear(),base.getUTCMonth()+1,base.getUTCDate()):offDev(base.getFullYear(),base.getMonth()+1,base.getDate());
+            var loc=new Date(now+o0*3600e3);
+            var td=typeof tdy==='function'?tdy():'';
+            for(var i=0;i<DAYS;i++){
+              var dt=new Date(Date.UTC(loc.getUTCFullYear(),loc.getUTCMonth(),loc.getUTCDate()+i));
+              var y=dt.getUTCFullYear(),m=dt.getUTCMonth()+1,d=dt.getUTCDate(),ds=y+'-'+p2(m)+'-'+p2(d);
+              var off=pr?ibTz(pr.tz,y,m,d):offDev(y,m,d);
+              var inst=function(min){return Date.UTC(y,m-1,d)+(min-off*60)*60000};
+              var key=(y%10)*10000+m*100+d,r=null;
+              try{r=pr?ibTm(ds):null}catch(e){r=null}
+              var add=function(slot,min,title,body,go){var at=inst(min);if(at<now+5000)return;out.push({id:key*10+slot,title:title,body:body,at:at,go:go,min:min})};
+              if(hasP&&r){
+                var ord=['f','z','a','m','i'],at_=pr.c&&pr.c!=='موقعي الحالي'?' في '+pr.c:'';
+                ord.forEach(function(k,j){if(!isFinite(r[k]))return;
+                  var nk=ord.find(function(x){return isFinite(r[x])&&r[x]>r[k]}),nxt=nk?' الصلاة القادمة: '+PN[nk]+' '+f12(r[nk])+'.':'';
+                  add(1+j,r[k],'حان وقت '+PN[k]+' 🕌','دخل الآن وقت صلاة '+PN[k]+at_+'.'+nxt,'ib')})}
+              if(nt.a!==0){
+                var dnl=i===0?(((S.az||{}).dn||{})[td]||[]):[],M=S.azm||{};
+                var AT=[['am',r&&isFinite(r.f)?(r.f+20)%1440:360,'أذكار الصباح 🌅','ابدأ يومك بذكر الله، فهو حصنك لهذا اليوم.',6],
+                        ['pm',r&&isFinite(r.m)?(r.m-40+1440)%1440:1020,'أذكار المساء 🌇','اختم نهارك بالذكر قبل غروب الشمس.',7],
+                        ['sl',1320,'أذكار النوم 🌙','لا تنم قبل أذكار النوم، حفظك الله.',8]];
+                AT.forEach(function(a){if(M[a[0]]&&dnl.indexOf(M[a[0]])>=0)return;if(quiet(a[1],nt))return;add(a[4],a[1],a[2],a[3],'az')})}
+            }
+            return out}
+          async function perms(){
+            try{var p=await LN.checkPermissions();if(p.display!=='granted'){p=await LN.requestPermissions()}if(p.display!=='granted')return false}catch(e){return false}
+            try{if(LN.checkExactNotificationSetting){var s=await LN.checkExactNotificationSetting();if(s&&s.exact_alarm==='denied'&&LN.changeExactNotificationSetting)await LN.changeExactNotificationSetting()}}catch(e){}
+            return true}
+          async function sync(force){
+            if(!LN||!ready())return;
+            if(busy){again=true;return}
+            var sg=sig();if(!force&&sg===LASTSIG)return;
+            busy=true;
+            try{
+              if(!(await perms()))return;
+              try{await LN.createChannel({id:CH,name:'الصلوات والأذكار',description:'تنبيهات الصلاة وأذكار اليوم',importance:5,visibility:1,vibration:true,lights:true})}catch(e){}
+              var pend=await LN.getPending();if(pend&&pend.notifications&&pend.notifications.length)await LN.cancel({notifications:pend.notifications.map(function(n){return{id:n.id}})});
+              var L=build();
+              if(L.length)await LN.schedule({notifications:L.map(function(n){return{id:n.id,title:n.title,body:n.body,channelId:CH,smallIcon:'ic_stat_rusookh',largeBody:n.body,schedule:{at:new Date(n.at),allowWhileIdle:true},extra:{go:n.go}}})});
+              LASTSIG=sg;window.RSK_NATIVE_LAST={n:L.length,at:Date.now()};
+            }catch(e){window.RSK_NATIVE_ERR=String(e&&e.message||e)}
+            busy=false;if(again){again=false;setTimeout(function(){sync(false)},500)}}
+          window.rskNativeSync=sync;
+          /* الضغط على الإشعار يفتح القسم المناسب */
+          function go(g){var F={ib:'ibOpen',az:'azOpen',mk:'mkOpen',tz:'tzOpen',md:'mdOpen',qb:'qbOpen'};if(!F[g])return;var n=0,t=setInterval(function(){if(++n>300){clearInterval(t);return}if(ready()&&document.getElementById('a')&&typeof window[F[g]]==='function'){clearInterval(t);try{window[F[g]]()}catch(e){}}},50)}
+          try{LN.addListener('localNotificationActionPerformed',function(e){var x=e&&e.notification&&e.notification.extra;if(x&&x.go)go(x.go)})}catch(e){}
+          /* تسجيل الدخول بجوجل غير متاح داخل التطبيق في هذه النسخة */
+          window.gin=function(){try{azToast('تسجيل الدخول بجوجل غير متاح في نسخة التطبيق التجريبية')}catch(e){}};
+          /* مراقبة تغيّر الإعدادات والعودة للتطبيق */
+          var T0=setInterval(function(){if(ready()){clearInterval(T0);setTimeout(function(){sync(true)},1500);setInterval(function(){if(!document.hidden)sync(false)},15000)}},400);
+          document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(function(){sync(true)},800)});
+          })();
+          NATIVE_EOF
+          cat > prep.js <<'PREP_EOF'
+          const fs=require('fs'),path=require('path');
+          (async()=>{
+           const SITE=(process.env.SITE||'').replace(/\/$/,'');
+           if(!SITE)throw new Error('SITE missing');
+           const get=async u=>{const r=await fetch(u,{redirect:'follow'});if(!r.ok)throw new Error(u+' -> HTTP '+r.status);return Buffer.from(await r.arrayBuffer())};
+           fs.mkdirSync('www',{recursive:true});
+           let html=(await get(SITE+'/index.html')).toString('utf8');
+           const i=html.lastIndexOf('</body>');
+           if(i<0||html.length<100000)throw new Error('index.html looks wrong, size '+html.length);
+           html=html.slice(0,i)+'<script src="native.js"></script>'+html.slice(i);
+           fs.writeFileSync('www/index.html',html);
+           fs.copyFileSync('native.js','www/native.js');
+           let man={};try{man=JSON.parse((await get(SITE+'/manifest.webmanifest')).toString('utf8'))}catch(e){console.log('no manifest',e.message)}
+           fs.writeFileSync('www/manifest.webmanifest',JSON.stringify(man));
+           let best=null;
+           for(const ic of man.icons||[]){try{const buf=await get(new URL(ic.src,SITE+'/').href);fs.writeFileSync(path.join('www',path.basename(ic.src)),buf);const sz=parseInt(String(ic.sizes||'0').split('x')[0])||0;if(!best||sz>best.sz)best={sz,buf}}catch(e){console.log('icon skipped',ic.src,e.message)}}
+           if(!best){best={sz:0,buf:await get(SITE+'/icon-192.png')}}
+           fs.writeFileSync('icon-best.png',best.buf);
+           console.log('index.html',html.length,'bytes; icon',best.sz,'px; native.js injected:',html.includes('native.js'));
+          })().catch(e=>{console.error('PREP FAILED:',e.message);process.exit(1)});
+          PREP_EOF
+          cat > patch-android.sh <<'PATCH_EOF'
+          #!/usr/bin/env bash
+          # يعدّل مشروع أندرويد المولَّد: الأذونات، الاسم، الأيقونات، أيقونة الإشعار، الشاشة الأولى
+          set -euo pipefail
+          A=android; RES=$A/app/src/main/res; MAN=$A/app/src/main/AndroidManifest.xml
+          test -f "$MAN"
+          python3 - "$MAN" <<'PY'
+          import sys,re
+          p=sys.argv[1];s=open(p,encoding='utf-8').read()
+          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK']
+          add=''.join('    <uses-permission android:name="android.permission.%s" />\n'%x for x in perms if 'android.permission.%s"'%x not in s)
+          i=s.index('<application')
+          s=s[:i]+add+'    '+s[i:] if add else s
+          open(p,'w',encoding='utf-8').write(s)
+          PY
+          # الاسم
+          S=$RES/values/strings.xml
+          sed -i -E 's#(<string name="app_name">)[^<]*#\1رسوخ#; s#(<string name="title_activity_main">)[^<]*#\1رسوخ#' "$S"
+          # الأيقونات: PNG واحدة في كل الكثافات بدل الأيقونة المتكيّفة الافتراضية
+          rm -rf $RES/mipmap-anydpi-v26 $RES/mipmap-anydpi 2>/dev/null || true
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            mkdir -p $RES/mipmap-$d
+            for n in ic_launcher ic_launcher_round ic_launcher_foreground; do cp icon-best.png $RES/mipmap-$d/$n.png; done
+          done
+          # أيقونة الإشعار (أحادية اللون)
+          mkdir -p $RES/drawable
+          cat > $RES/drawable/ic_stat_rusookh.xml <<'XML'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M12,2 L14.8,6.2 L19.8,4.2 L17.8,9.2 L22,12 L17.8,14.8 L19.8,19.8 L14.8,17.8 L12,22 L9.2,17.8 L4.2,19.8 L6.2,14.8 L2,12 L6.2,9.2 L4.2,4.2 L9.2,6.2 Z"/>
+          </vector>
+          XML
+          # الشاشة الأولى: لون التطبيق بدل شعار Capacitor
+          rm -f $RES/drawable*/splash.png 2>/dev/null || true
+          cat > $RES/values/rsk_colors.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources><color name="rsk_bg">#0E2A24</color></resources>
+          XML
+          if [ -f $RES/values/styles.xml ]; then sed -i 's#@drawable/splash#@color/rsk_bg#g' $RES/values/styles.xml; fi
+          # رقم الإصدار
+          G=$A/app/build.gradle
+          sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUM:-1}/; s/versionName \"[^\"]*\"/versionName \"test-${RUN_NUM:-1}\"/" "$G"
+          echo "patched OK"
+          PATCH_EOF
+          chmod +x patch-android.sh
+
+      - name: Download live web app and inject bridge
+        working-directory: app
+        run: node prep.js
+
+      - name: Create Capacitor project
+        working-directory: app
+        run: |
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7
+          cat > capacitor.config.json <<'CFG_EOF'
+          {
+            "appId": "app.rusookh.quran",
+            "appName": "رسوخ",
+            "webDir": "www",
+            "server": { "androidScheme": "https" },
+            "android": { "allowMixedContent": false }
+          }
+          CFG_EOF
+          npx cap add android
+          ./patch-android.sh
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: app/android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Check APK contents
+        run: |
+          APK=app/android/app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          unzip -l "$APK" | grep -E "assets/public/(index.html|native.js)" 
+          unzip -p "$APK" assets/public/index.html | grep -c 'native.js'
+
+      - name: Publish release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/android/app/build/outputs/apk/debug/app-debug.apk "rusookh-test-${RUN_NUM}.apk"
+          gh release create "test-${RUN_NUM}" "rusookh-test-${RUN_NUM}.apk" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "رسوخ — نسخة تجريبية ${RUN_NUM}" \
+            --notes "نسخة تجريبية للأندرويد. إشعارات الصلاة والأذكار محلية. تسجيل الدخول بجوجل غير متاح فيها. إن ثبّتت نسخة تجريبية سابقة فاحذفها أولاً."
