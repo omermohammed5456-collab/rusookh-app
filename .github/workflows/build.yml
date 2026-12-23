@@ -69,7 +69,7 @@ jobs:
           function adApply(L){var c=adCfg(),vo=c.vo||{},of=c.of||{},now=Date.now();return L.filter(function(n){var k=adKey(n);n.ch=CH;if(k){var md=c[k]||'adhan';if(md==='off')return false;if(md==='adhan')n.ch=vo[k]==='u'&&c.u?c.u.id:'rsk-ad-'+(k==='f'?'fajr':(vo[k]&&vo[k]!=='u'?vo[k]:'azeez'));if(md==='takbir')n.ch='rsk-ad-takbir';n.at+=(+of[k]||0)*60000}return n.at>now+1000}).sort(function(x,z){return x.at-z.at})}
           window.rskAdhanReady=2;
           window.rskAdPick=function(){return C.Plugins.RskBars.pickAdhan()};
-          window.rskAdTest=async function(v){if(!(await perms()))return false;await adChannels();await LN.schedule({notifications:[{id:2147483001,title:'تجربة الأذان',body:'اسحب شريط الإشعارات لإيقافه',channelId:v.indexOf('rsk-')===0?v:'rsk-ad-'+v,smallIcon:'ic_stat_rusookh',schedule:{at:new Date(Date.now()+3000),allowWhileIdle:true}}]});return true};
+          window.rskAdTest=async function(v){if(!(await perms()))return false;await adChannels();await C.Plugins.RskBars.adhan({test:{at:Date.now()+3000,ch:v.indexOf('rsk-')===0?v:'rsk-ad-'+v,title:'تجربة الأذان'}});return true};
           async function sync(force){
             if(!LN||!ready())return;
             if(busy){again=true;return}
@@ -82,6 +82,7 @@ jobs:
               var L=adApply(await build()),H=JSON.stringify(L);
               if(!force&&H===LASTH){LASTSIG=sg;busy=false;return}
               var pend=await LN.getPending(),old=((pend&&pend.notifications)||[]).filter(function(n){return +n.id<2147483000});
+              var AL=L.filter(function(n){return n.ch.indexOf('rsk-ad-')===0});await C.Plugins.RskBars.adhan({list:AL});L=L.filter(function(n){return AL.indexOf(n)<0});
               if(old.length)await LN.cancel({notifications:old.map(function(n){return{id:n.id}})});
               if(L.length)await LN.schedule({notifications:L.map(function(n){return{id:n.id,title:n.title,body:n.body,channelId:n.ch,smallIcon:'ic_stat_rusookh',largeBody:n.body,schedule:{at:new Date(n.at),allowWhileIdle:true},extra:{go:n.go}}})});
               LASTSIG=sg;LASTH=H;window.RSK_NATIVE_LAST={n:L.length,at:Date.now()};
@@ -114,7 +115,7 @@ jobs:
             ['loadedmetadata','durationchange','seeked','ratechange'].forEach(function(n){a.addEventListener(n,function(){if(aud===a)push()})})}
           try{hook(typeof MDA!=='undefined'?MDA:null)}catch(e){}try{hook(typeof VAA!=='undefined'?VAA:null)}catch(e){}
           P.addListener('media',function(e){var a=e&&e.action,f=H[a];
-            try{if(f)f({action:a,seekTime:e.seekTime});else if(aud&&(a==='play'||a==='pause'))aud[a]()}catch(x){err(x)}});
+            try{if(f)f({action:a,seekTime:e.seekTime});else if(aud&&(a==='play'||a==='pause'))aud[a]()}catch(x){err(x)}}).catch(err);
           })();
           /* شاشة «اجعل الإشعارات تصل» */
           var GT=null;
@@ -287,7 +288,7 @@ jobs:
           python3 - "$MAN" <<'PY'
           import sys,re
           p=sys.argv[1];s=open(p,encoding='utf-8').read()
-          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK']
+          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK','USE_FULL_SCREEN_INTENT']
           add=''.join('    <uses-permission android:name="android.permission.%s" />\n'%x for x in perms if 'android.permission.%s"'%x not in s)
           i=s.index('<application')
           s=s[:i]+add+'    '+s[i:] if add else s
@@ -574,6 +575,24 @@ jobs:
               }
 
               /* اختيار مقطع من الجهاز ليكون الأذان (أندرويد 10 فأحدث) */
+              @PluginMethod
+              public void adhan(PluginCall call) {
+                  Context c = getContext();
+                  try {
+                      org.json.JSONObject t = call.getData().optJSONObject("test");
+                      if (t != null) {
+                          RskAdhan.set(c, t.getLong("at"), t.toString(), 2);
+                          if (Build.VERSION.SDK_INT >= 34 && !c.getSystemService(android.app.NotificationManager.class).canUseFullScreenIntent())
+                              c.startActivity(new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", android.net.Uri.parse("package:" + c.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                      } else {
+                          c.getSharedPreferences("rsk_adhan", 0).edit().putString("list", String.valueOf(call.getData().optJSONArray("list"))).apply();
+                          RskAdhan.arm(c);
+                      }
+                      call.resolve();
+                  } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+              }
+
+
               @PluginMethod
               public void pickAdhan(PluginCall call) {
                   if (Build.VERSION.SDK_INT < 29) { call.reject("يحتاج أندرويد 10 أو أحدث"); return; }
@@ -1086,6 +1105,206 @@ jobs:
               }
           }
           JAVA
+          cat > "$J/RskAdhan.java" <<'JAVA'
+          package app.rusookh.quran;
+
+          import android.app.AlarmManager;
+          import android.app.PendingIntent;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          public class RskAdhan extends BroadcastReceiver {
+              static void set(Context c, long at, String item, int code) {
+                  AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                  PendingIntent p = PendingIntent.getBroadcast(c, code, new Intent(c, RskAdhan.class).setAction("ring").putExtra("item", item), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                  PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+                  try { am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, open), p); }
+                  catch (SecurityException e) { am.set(AlarmManager.RTC_WAKEUP, at, p); }
+              }
+              static void arm(Context c) {
+                  PendingIntent old = PendingIntent.getBroadcast(c, 1, new Intent(c, RskAdhan.class).setAction("ring"), PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                  if (old != null) ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(old);
+                  try {
+                      JSONArray a = new JSONArray(c.getSharedPreferences("rsk_adhan", 0).getString("list", "[]"));
+                      for (int i = 0; i < a.length(); i++) {
+                          JSONObject o = a.getJSONObject(i);
+                          if (o.getLong("at") > System.currentTimeMillis() + 1000) { set(c, o.getLong("at"), o.toString(), 1); return; }
+                      }
+                  } catch (Exception ignored) {}
+              }
+              @Override
+              public void onReceive(Context c, Intent in) {
+                  if ("ring".equals(in.getAction())) {
+                      Intent s = new Intent(c, RskAdhanService.class).putExtra("item", in.getStringExtra("item"));
+                      if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(s); else c.startService(s);
+                  }
+                  arm(c);
+              }
+          }
+          JAVA
+          cat > "$J/RskAdhanService.java" <<'JAVA'
+          package app.rusookh.quran;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Intent;
+          import android.media.AudioAttributes;
+          import android.media.AudioManager;
+          import android.media.MediaPlayer;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.os.PowerManager;
+          import org.json.JSONObject;
+
+          public class RskAdhanService extends Service {
+              static RskAdhanService cur;
+              private MediaPlayer mp;
+              private AudioManager am;
+              private final AudioManager.OnAudioFocusChangeListener focus = f -> {
+                  // الإشعارات لا توقف الأذان؛ المكالمة فقط تكتمه
+                  if (f < 0 && am.getMode() != AudioManager.MODE_NORMAL) mute();
+              };
+              void mute() { if (mp != null) mp.setVolume(0, 0); }
+
+              @Override
+              public int onStartCommand(Intent in, int flags, int id) {
+                  if (in == null || "stop".equals(in.getAction())) { stopSelf(); return START_NOT_STICKY; }
+                  cur = this;
+                  String title = "حان وقت الصلاة", ch = "";
+                  try { JSONObject o = new JSONObject(in.getStringExtra("item")); title = o.optString("title", title); ch = o.optString("ch"); } catch (Exception ignored) {}
+                  NotificationManager nm = getSystemService(NotificationManager.class);
+                  Notification.Builder b;
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      NotificationChannel n = new NotificationChannel("rsk-adhan-now", "شاشة الأذان", NotificationManager.IMPORTANCE_HIGH);
+                      n.setSound(null, null);
+                      nm.createNotificationChannel(n);
+                      b = new Notification.Builder(this, "rsk-adhan-now");
+                  } else b = new Notification.Builder(this).setPriority(Notification.PRIORITY_MAX);
+                  PendingIntent full = PendingIntent.getActivity(this, 2, new Intent(this, RskAdhanActivity.class).putExtra("title", title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                  PendingIntent stop = PendingIntent.getService(this, 3, new Intent(this, RskAdhanService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
+                  startForeground(7311, b.setSmallIcon(getResources().getIdentifier("ic_stat_rusookh", "drawable", getPackageName()))
+                          .setContentTitle(title).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
+                          .setOngoing(true).setContentIntent(full).setFullScreenIntent(full, true)
+                          .addAction(new Notification.Action.Builder(null, "إيقاف", stop).build()).build());
+                  play(ch);
+                  return START_NOT_STICKY;
+              }
+
+              private void play(String ch) {
+                  if (mp != null) { mp.release(); mp = null; }
+                  am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                  Uri u = null;
+                  if (ch.matches("rsk-ad-u[0-9]+") && Build.VERSION.SDK_INT >= 26) {
+                      NotificationChannel n = getSystemService(NotificationManager.class).getNotificationChannel(ch);
+                      if (n != null) u = n.getSound();
+                  }
+                  int res = getResources().getIdentifier("ad_" + ch.replace("rsk-ad-", ""), "raw", getPackageName());
+                  if (res == 0) res = getResources().getIdentifier("ad_azeez", "raw", getPackageName());
+                  Uri fallback = Uri.parse("android.resource://" + getPackageName() + "/" + res);
+                  am.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+                  for (Uri x : new Uri[] {u, fallback}) {
+                      if (x == null) continue;
+                      try {
+                          mp = new MediaPlayer();
+                          mp.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+                          mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+                          mp.setDataSource(this, x);
+                          mp.setOnCompletionListener(m -> stopSelf());
+                          mp.prepare();
+                          if (am.getMode() != AudioManager.MODE_NORMAL) mute();
+                          mp.start();
+                          return;
+                      } catch (Exception e) { mp.release(); mp = null; }
+                  }
+                  stopSelf();
+              }
+
+              @Override
+              public void onDestroy() {
+                  if (mp != null) mp.release();
+                  if (am != null) am.abandonAudioFocus(focus);
+                  cur = null;
+                  if (RskAdhanActivity.cur != null) RskAdhanActivity.cur.finish();
+              }
+              @Override public IBinder onBind(Intent i) { return null; }
+          }
+          JAVA
+          cat > "$J/RskAdhanActivity.java" <<'JAVA'
+          package app.rusookh.quran;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.view.KeyEvent;
+          import android.view.WindowManager;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+
+          public class RskAdhanActivity extends Activity {
+              static RskAdhanActivity cur;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  if (RskAdhanService.cur == null) { finish(); return; }
+                  cur = this;
+                  if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setGravity(Gravity.CENTER);
+                  l.setPadding(60, 60, 60, 60);
+                  l.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFF12684F, 0xFF06150F}));
+                  text(l, "الله أكبر", 46, 0xFFF3D58C);
+                  text(l, getIntent().getStringExtra("title"), 22, 0xFFFFFFFF);
+                  Button s = new Button(this);
+                  s.setText("إيقاف");
+                  s.setTextSize(22);
+                  s.setTextColor(0xFF06150F);
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(0xFFF3D58C);
+                  g.setCornerRadius(100);
+                  s.setBackground(g);
+                  s.setOnClickListener(v -> { stopService(new Intent(this, RskAdhanService.class)); finish(); });
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 180);
+                  p.topMargin = 160;
+                  l.addView(s, p);
+                  setContentView(l);
+              }
+              private void text(LinearLayout l, String t, int size, int color) {
+                  TextView v = new TextView(this);
+                  v.setText(t);
+                  v.setTextSize(size);
+                  v.setTextColor(color);
+                  v.setGravity(Gravity.CENTER);
+                  v.setPadding(0, 16, 0, 16);
+                  l.addView(v);
+              }
+              // أزرار الصوت تكتم فقط، والشاشة تبقى حتى «إيقاف»
+              @Override
+              public boolean onKeyDown(int k, KeyEvent e) {
+                  if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE || k == KeyEvent.KEYCODE_HEADSETHOOK) {
+                      if (RskAdhanService.cur != null) RskAdhanService.cur.mute();
+                      return true;
+                  }
+                  return super.onKeyDown(k, e);
+              }
+              @Override public void onBackPressed() {}
+              @Override protected void onDestroy() { if (cur == this) cur = null; super.onDestroy(); }
+          }
+          JAVA
           # اختصارات الأيقونة
           python3 - "$MAN" "$RES" <<'PY'
           import sys,os,shutil,re
@@ -1103,6 +1322,9 @@ jobs:
           assert n==1,'activity not found'
           al=''.join('    <activity-alias android:name="app.rusookh.quran.Sc_%s" android:targetActivity="app.rusookh.quran.MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/sc_%s" android:roundIcon="@drawable/sc_%s" android:label="@string/sc_%s"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>\n'%(k,k,k,k) for k,_ in items)
           al+='    <service android:name=".RskMediaService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n'
+          al+='    <service android:name=".RskAdhanService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n'
+          al+='    <activity android:name=".RskAdhanActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTop" android:taskAffinity="" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n'
+          al+='    <receiver android:name=".RskAdhan" android:exported="false"><intent-filter>'+''.join('<action android:name="android.intent.action.%s"/>'%a for a in ('BOOT_COMPLETED','MY_PACKAGE_REPLACED','TIME_SET','TIMEZONE_CHANGED'))+'</intent-filter></receiver>\n'
           s=s.replace('</application>',al+'</application>')
           open(man,'w',encoding='utf-8').write(s)
           PY
