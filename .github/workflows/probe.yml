@@ -1,0 +1,50 @@
+name: Probe tasmee
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Print tasmee-engine API (diagnostic only, builds nothing)
+        run: |
+          set +e
+          M=https://repo1.maven.org/maven2/org/goldenquran/tasmee-engine
+          echo "=== MAVEN METADATA ==="
+          curl -sL "$M/maven-metadata.xml" | head -40
+          V=$(curl -sL "$M/maven-metadata.xml" | grep -o '<release>[^<]*' | sed 's/<release>//')
+          [ -z "$V" ] && V=0.6.0
+          echo "VERSION=$V"
+          mkdir -p w && cd w
+          curl -sfL -o a.aar "$M/$V/tasmee-engine-$V.aar" && ls -l a.aar
+          curl -sfL -o s.jar "$M/$V/tasmee-engine-$V-sources.jar" && ls -l s.jar
+          curl -sfL -o p.pom "$M/$V/tasmee-engine-$V.pom" && echo "=== POM ===" && cat p.pom
+          echo "=== AAR CONTENTS ==="
+          unzip -l a.aar | grep -v "\.tsm" | head -60
+          unzip -qo a.aar classes.jar -d aar
+          echo "=== JAR CLASSES ==="
+          unzip -l aar/classes.jar | awk '{print $4}' | grep "\.class$" | grep -v '\$' | head -120
+          echo "=== JAVAP PUBLIC API ==="
+          for c in $(unzip -l aar/classes.jar | awk '{print $4}' | grep "\.class$" | sed 's/\.class$//' | tr '/' '.'); do
+            javap -public -cp aar/classes.jar "$c" 2>/dev/null
+          done | head -900
+          echo "=== SOURCES ==="
+          if [ -s s.jar ]; then
+            mkdir -p src && unzip -qo s.jar -d src
+            find src -type f | head -80
+            for f in $(find src -type f \( -name '*.kt' -o -name '*.java' \) | head -40); do echo "----- $f"; head -250 "$f"; done
+          else
+            echo "no sources jar"
+          fi
+          cd ..
+          echo "=== GIT REPO ==="
+          git clone --depth 1 https://github.com/Golden-Quran/tasmee-engine repo 2>&1 | tail -2
+          (cd repo && git log -1 --format='%h %cd %s' && find . -path ./.git -prune -o -type f -not -name '*.tsm' -not -name '*.so' -not -name '*.png' -not -name '*.wav' -print | head -150)
+          echo "=== README ==="
+          head -500 repo/README.md
+          for f in $(find repo -maxdepth 3 -name '*.md' -not -name README.md | head -10); do echo "----- $f"; head -200 "$f"; done
+          echo "=== ANDROID SAMPLE / GRADLE ==="
+          for f in $(find repo -name 'build.gradle*' -o -name 'settings.gradle*' -o -name 'AndroidManifest.xml' | head -10); do echo "----- $f"; head -120 "$f"; done
+          for f in $(find repo -path '*android*' \( -name '*.kt' -o -name '*.java' \) | head -30); do echo "----- $f"; head -200 "$f"; done
