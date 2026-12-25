@@ -15,7 +15,7 @@ jobs:
           cat > cmp.py <<'PY'
           import json,glob,collections
           sp=json.load(open('aar/assets/tasmee/word_spans.json'))
-          print('span rows',len(sp), 'sample', list(sp.items())[1][0], str(list(sp.items())[1][1])[:120])
+          print('span rows',len(sp), 'sample', list(sp.items())[0][0], str(list(sp.items())[0][1])[:120])
           eng={k:len(v['cuts']) if isinstance(v,dict) and 'cuts' in v else None for k,v in sp.items()}
           dom=collections.Counter(); types=collections.Counter()
           for f in sorted(glob.glob('package/pages/*.json')):
@@ -31,5 +31,4 @@ jobs:
           for b in bad[:80]: print('MM',b)
           print('only in dom',[k for k in dom if k not in eng][:20])
           PY
-          sed -i 's/^          //' cmp.py
           python3 cmp.py
