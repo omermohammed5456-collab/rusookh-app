@@ -291,7 +291,7 @@ jobs:
           python3 - "$MAN" <<'PY'
           import sys,re
           p=sys.argv[1];s=open(p,encoding='utf-8').read()
-          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK','USE_FULL_SCREEN_INTENT','RECORD_AUDIO']
+          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK','USE_FULL_SCREEN_INTENT','CAMERA','ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION','RECORD_AUDIO']
           add=''.join('    <uses-permission android:name="android.permission.%s" />\n'%x for x in perms if 'android.permission.%s"'%x not in s)
           i=s.index('<application')
           s=s[:i]+add+'    '+s[i:] if add else s
@@ -452,6 +452,17 @@ jobs:
               @Override
               public void load() {
                   inst = this;
+              }
+
+              /* إبقاء الشاشة مضاءة عند الطلب */
+              @PluginMethod
+              public void keepAwake(PluginCall call) {
+                  final boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+                  getActivity().runOnUiThread(() -> {
+                      if (on) getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      call.resolve();
+                  });
               }
 
               /* أمر من إشعار الصوت أو شاشة القفل إلى الصفحة */
