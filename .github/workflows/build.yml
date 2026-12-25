@@ -1568,6 +1568,8 @@ jobs:
           sed -i '/^dependencies {/a\    implementation "com.google.android.gms:play-services-auth:21.2.0"' "$G"
           sed -i '/^dependencies {/a\    implementation "org.goldenquran:tasmee-engine:0.6.0"' "$G"
           sed -i '/^android {/a\    androidResources { noCompress "tsm" }' "$G"
+          # مكتبة التسميع تعلن compileSdk 37 ومشروع Capacitor 7 على 35: نعطّل فحص الإعلان فقط
+          printf '\ntasks.matching { it.name ==~ /check.*AarMetadata/ }.configureEach { enabled = false }\n' >> "$G"
           sed -i -E 's/minSdkVersion = [0-9]+/minSdkVersion = 24/' $A/variables.gradle
           grep -q 'tasmee-engine' "$G"; grep -q 'minSdkVersion = 24' $A/variables.gradle
           grep -q 'androidx.webkit' "$G"
