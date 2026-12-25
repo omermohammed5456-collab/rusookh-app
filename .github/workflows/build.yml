@@ -117,6 +117,9 @@ jobs:
           P.addListener('media',function(e){var a=e&&e.action,f=H[a];
             try{if(f)f({action:a,seekTime:e.seekTime});else if(aud&&(a==='play'||a==='pause'))aud[a]()}catch(x){err(x)}}).catch(err);
           })();
+          /* التسميع: أحداث المحرّك على الجهاز تصل الصفحة حدثاً واحداً */
+          (function(){var P=C.Plugins&&C.Plugins.RskBars;if(!P||!P.tasmeeStart)return;window.RSK_TASMEE=true;
+            P.addListener('tasmee',function(e){try{window.dispatchEvent(new CustomEvent('rsk-tasmee',{detail:e}))}catch(x){}})})();
           /* شاشة «اجعل الإشعارات تصل» */
           var GT=null;
           function gclose(){var e=document.getElementById('rskG');if(!e)return false;e.remove();clearInterval(GT);try{localStorage.setItem('rsk_guide','1')}catch(x){}sync(true);return true}
@@ -288,7 +291,7 @@ jobs:
           python3 - "$MAN" <<'PY'
           import sys,re
           p=sys.argv[1];s=open(p,encoding='utf-8').read()
-          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK','USE_FULL_SCREEN_INTENT']
+          perms=['POST_NOTIFICATIONS','SCHEDULE_EXACT_ALARM','USE_EXACT_ALARM','RECEIVE_BOOT_COMPLETED','VIBRATE','WAKE_LOCK','REQUEST_IGNORE_BATTERY_OPTIMIZATIONS','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK','USE_FULL_SCREEN_INTENT','RECORD_AUDIO']
           add=''.join('    <uses-permission android:name="android.permission.%s" />\n'%x for x in perms if 'android.permission.%s"'%x not in s)
           i=s.index('<application')
           s=s[:i]+add+'    '+s[i:] if add else s
@@ -429,6 +432,9 @@ jobs:
           import com.getcapacitor.PluginMethod;
           import com.getcapacitor.annotation.CapacitorPlugin;
           import com.getcapacitor.annotation.ActivityCallback;
+          import com.getcapacitor.annotation.Permission;
+          import com.getcapacitor.annotation.PermissionCallback;
+          import com.getcapacitor.PermissionState;
           import androidx.activity.result.ActivityResult;
           import android.content.ComponentName;
           import android.content.pm.PackageManager;
@@ -437,7 +443,7 @@ jobs:
           import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
           import com.google.android.gms.common.api.ApiException;
 
-          @CapacitorPlugin(name = "RskBars")
+          @CapacitorPlugin(name = "RskBars", permissions = {@Permission(alias = "mic", strings = {android.Manifest.permission.RECORD_AUDIO})})
           public class RskBarsPlugin extends Plugin {
               private static boolean full = false;
 
@@ -635,6 +641,66 @@ jobs:
                   }
               }
 
+              /* التسميع: ميزة الميكروفون وكشف الأخطاء على الجهاز (محرّك tasmee-engine) */
+              @PluginMethod
+              public void tasmeeCounts(final PluginCall call) {
+                  final int sura = call.getInt("sura", 1), from = call.getInt("from", 1), to = call.getInt("to", 1);
+                  new Thread(new Runnable() {
+                      @Override public void run() {
+                          try {
+                              call.resolve(RskTasmee.counts(getContext(), sura, from, to));
+                          } catch (Throwable e) {
+                              call.reject("engine: " + e);
+                          }
+                      }
+                  }).start();
+              }
+
+              @PluginMethod
+              public void tasmeeStart(PluginCall call) {
+                  if (getPermissionState("mic") != PermissionState.GRANTED) {
+                      requestPermissionForAlias("mic", call, "tasmeePerm");
+                      return;
+                  }
+                  tasmeeGo(call);
+              }
+
+              @PermissionCallback
+              private void tasmeePerm(PluginCall call) {
+                  if (getPermissionState("mic") == PermissionState.GRANTED) tasmeeGo(call);
+                  else call.reject("perm");
+              }
+
+              private void tasmeeGo(final PluginCall call) {
+                  final int sura = call.getInt("sura", 1), from = call.getInt("from", 1), to = call.getInt("to", 1);
+                  getActivity().runOnUiThread(new Runnable() {
+                      @Override public void run() {
+                          try {
+                              getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                              RskTasmee.start(getContext(), sura, from, to, new RskTasmee.Sink() {
+                                  @Override public void send(JSObject o) { notifyListeners("tasmee", o); }
+                              });
+                              call.resolve();
+                          } catch (Throwable e) {
+                              call.reject("engine: " + e);
+                          }
+                      }
+                  });
+              }
+
+              @PluginMethod
+              public void tasmeeStop(final PluginCall call) {
+                  getActivity().runOnUiThread(new Runnable() {
+                      @Override public void run() {
+                          try {
+                              getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                              RskTasmee.end();
+                          } catch (Throwable e) { }
+                          call.resolve();
+                      }
+                  });
+              }
+
               @PluginMethod
               public void set(PluginCall call) {
                   final String color = call.getString("color", "#0e2a24");
@@ -659,6 +725,173 @@ jobs:
                           call.reject(e.getMessage());
                       }
                   });
+              }
+          }
+          JAVA
+          cat > "$J/RskTasmee.java" <<'JAVA'
+          package app.rusookh.quran;
+
+          import android.content.Context;
+          import android.os.Handler;
+          import android.os.Looper;
+          import com.getcapacitor.JSArray;
+          import com.getcapacitor.JSObject;
+          import java.util.List;
+          import org.goldenquran.tasmee.TasmeeChecker;
+          import org.goldenquran.tasmee.TasmeePhonemeLane;
+          import org.goldenquran.tasmee.TrackedAyah;
+          import org.goldenquran.tasmee.TrackedSession;
+          import org.goldenquran.tasmee.TrackedWord;
+
+          /* التسميع: يربط محرّك tasmee-engine (يعمل على الجهاز بلا إنترنت) بالصفحة.
+             كل الاستدعاءات على الخيط الرئيسي. حالة كل كلمة تُرسل حرفاً واحداً:
+             P لم تُقرأ، C الكلمة الحالية، K صحيحة، W خطأ، x متروكة، وحركات: v تشكيل m مدّ g غنّة q قلقلة */
+          final class RskTasmee {
+              interface Sink { void send(JSObject o); }
+
+              private static TasmeeChecker checker;
+              private static int run = 0;
+              private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+              private static final kotlin.jvm.functions.Function2<Integer, Integer, String> NOTEXT =
+                  new kotlin.jvm.functions.Function2<Integer, Integer, String>() {
+                      @Override public String invoke(Integer a, Integer w) { return ""; }
+                  };
+
+              /* عدد كلمات كل آية عند المحرّك، لمطابقتها مع المصحف (يُستدعى خارج الخيط الرئيسي) */
+              static JSObject counts(Context c, int sura, int from, int to) {
+                  JSObject o = new JSObject();
+                  JSArray a = new JSArray();
+                  List<TrackedAyah> l = TrackedSession.Companion.of(c.getApplicationContext(), sura, from, to, NOTEXT).snapshot();
+                  for (TrackedAyah t : l) {
+                      JSObject r = new JSObject();
+                      r.put("a", t.getAyahNumber());
+                      r.put("n", t.getWords().size());
+                      a.put(r);
+                  }
+                  o.put("ayahs", a);
+                  return o;
+              }
+
+              private static String enc(TrackedAyah a) {
+                  StringBuilder s = new StringBuilder();
+                  for (TrackedWord w : a.getWords()) {
+                      char c = 'P';
+                      if (w.getExcluded()) c = 'x';
+                      else switch (w.getStatus()) {
+                          case CURRENT: c = 'C'; break;
+                          case CORRECT: c = 'K'; break;
+                          case HARAKAT:
+                              switch (w.getReason()) {
+                                  case MADD: c = 'm'; break;
+                                  case GHUNNAH: c = 'g'; break;
+                                  case QALQALAH: c = 'q'; break;
+                                  default: c = 'v';
+                              }
+                              break;
+                          case WRONG: c = 'W'; break;
+                          default: c = 'P';
+                      }
+                      s.append(c);
+                  }
+                  return s.toString();
+              }
+
+              private static JSObject pack(String type, List<TrackedAyah> ayahs, int cur) {
+                  JSObject o = new JSObject();
+                  o.put("type", type);
+                  o.put("cur", cur);
+                  JSArray arr = new JSArray();
+                  for (TrackedAyah a : ayahs) {
+                      JSObject r = new JSObject();
+                      r.put("a", a.getAyahNumber());
+                      r.put("s", enc(a));
+                      JSArray heard = new JSArray();
+                      List<TrackedWord> ws = a.getWords();
+                      for (int i = 0; i < ws.size(); i++) {
+                          TrackedWord w = ws.get(i);
+                          String t = w.getSpokenText();
+                          if (t != null && t.length() > 0 && !w.getExcluded()
+                              && (w.getStatus() == org.goldenquran.tasmee.WordMatchStatus.WRONG
+                                  || w.getStatus() == org.goldenquran.tasmee.WordMatchStatus.HARAKAT)) {
+                              JSArray h = new JSArray();
+                              h.put(i);
+                              h.put(t);
+                              heard.put(h);
+                          }
+                      }
+                      r.put("h", heard);
+                      arr.put(r);
+                  }
+                  o.put("ayahs", arr);
+                  return o;
+              }
+
+              private static void fail(Sink sink, String msg) {
+                  JSObject o = new JSObject();
+                  o.put("type", "error");
+                  o.put("msg", msg);
+                  sink.send(o);
+              }
+
+              static void start(final Context ctx, final int sura, final int from, final int to, final Sink sink) {
+                  release();
+                  final int id = ++run;
+                  try {
+                      final Context app = ctx.getApplicationContext();
+                      List<TrackedAyah> ay = TrackedSession.Companion.of(app, sura, from, to, NOTEXT).snapshot();
+                      if (ay.isEmpty()) { fail(sink, "table"); return; }
+                      checker = new TasmeeChecker(app, sura, ay, new TasmeeChecker.Listener() {
+                          @Override public void onProgress(List<TrackedAyah> ayahs, int currentAyah) {
+                              if (id == run) sink.send(pack("progress", ayahs, currentAyah));
+                          }
+                          @Override public void onComplete(List<TrackedAyah> ayahs) {
+                              if (id == run) sink.send(pack("complete", ayahs, ayahs.size() - 1));
+                          }
+                          @Override public void onError(String message) {
+                              if (id == run) fail(sink, message == null ? "error" : message);
+                          }
+                          @Override public void onListening() {
+                              if (id != run) return;
+                              JSObject o = new JSObject();
+                              o.put("type", "listening");
+                              sink.send(o);
+                          }
+                          @Override public void onLevel(float level, boolean speech) {
+                              if (id != run) return;
+                              JSObject o = new JSObject();
+                              o.put("type", "level");
+                              o.put("v", level);
+                              o.put("speech", speech);
+                              sink.send(o);
+                          }
+                      }, new TasmeePhonemeLane(app));
+                      checker.prepare();
+                      checker.start();
+                  } catch (Throwable e) {
+                      checker = null;
+                      fail(sink, "engine: " + e);
+                  }
+              }
+
+              /* إيقاف الميكروفون: ما سُمع آخراً يُقيَّم، ثم يُفرَّغ المحرّك بعد لحظة */
+              static void end() {
+                  final TasmeeChecker c = checker;
+                  final int id = run;
+                  if (c == null) return;
+                  try { c.stop(); } catch (Throwable e) { }
+                  MAIN.postDelayed(new Runnable() {
+                      @Override public void run() { if (id == RskTasmee.run) release(); }
+                  }, 1800);
+              }
+
+              static void release() {
+                  TasmeeChecker c = checker;
+                  checker = null;
+                  run++;
+                  if (c != null) {
+                      try { c.release(); } catch (Throwable e) { }
+                  }
               }
           }
           JAVA
@@ -1333,6 +1566,10 @@ jobs:
           sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUM:-1}/; s/versionName \"[^\"]*\"/versionName \"1.0.${RUN_NUM:-1}\"/" "$G"
           sed -i '/^dependencies {/a\    implementation "androidx.webkit:webkit:1.12.1"' "$G"
           sed -i '/^dependencies {/a\    implementation "com.google.android.gms:play-services-auth:21.2.0"' "$G"
+          sed -i '/^dependencies {/a\    implementation "org.goldenquran:tasmee-engine:0.6.0"' "$G"
+          sed -i '/^android {/a\    androidResources { noCompress "tsm" }' "$G"
+          sed -i -E 's/minSdkVersion = [0-9]+/minSdkVersion = 24/' $A/variables.gradle
+          grep -q 'tasmee-engine' "$G"; grep -q 'minSdkVersion = 24' $A/variables.gradle
           grep -q 'androidx.webkit' "$G"
           echo "patched OK"
           PATCH_EOF
