@@ -1,0 +1,35 @@
+name: Align tasmee
+on: workflow_dispatch
+jobs:
+  align:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare word counts (diagnostic only, builds nothing)
+        run: |
+          set +e
+          mkdir w && cd w
+          M=https://repo1.maven.org/maven2/org/goldenquran/tasmee-engine/0.6.0
+          curl -sfL -o a.aar "$M/tasmee-engine-0.6.0.aar" && unzip -qo a.aar assets/tasmee/word_spans.json -d aar
+          npm pack quran-qcf4@1.1.0 >/dev/null 2>&1 && tar xzf quran-qcf4-1.1.0.tgz
+          ls package | head; ls package/pages | wc -l
+          cat > cmp.py <<'PY'
+          import json,glob,collections
+          sp=json.load(open('aar/assets/tasmee/word_spans.json'))
+          print('span rows',len(sp), 'sample', list(sp.items())[1][0], str(list(sp.items())[1][1])[:120])
+          eng={k:len(v['cuts']) if isinstance(v,dict) and 'cuts' in v else None for k,v in sp.items()}
+          dom=collections.Counter(); types=collections.Counter()
+          for f in sorted(glob.glob('package/pages/*.json')):
+              d=json.load(open(f))
+              for l in d.get('lines',[]):
+                  for w in l.get('words',[]):
+                      types[w.get('type')]+=1
+                      if w.get('type')=='word':
+                          dom[w.get('verse_key')]+=1
+          print('types',dict(types))
+          bad=[(k,eng[k],dom.get(k,0)) for k in eng if eng[k]!=dom.get(k,0)]
+          print('ayat engine',len(eng),'ayat dom',len(dom),'MISMATCH',len(bad))
+          for b in bad[:80]: print('MM',b)
+          print('only in dom',[k for k in dom if k not in eng][:20])
+          PY
+          sed -i 's/^          //' cmp.py
+          python3 cmp.py
