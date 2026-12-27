@@ -1066,6 +1066,10 @@ jobs:
               if (host.equals("fonts.googleapis.com")) return reply("text/css", c.getAssets().open("public/fonts.css"));
                       if (path.endsWith("/hisn_almuslim.json")) return reply("application/json", c.getAssets().open("public/az.json"));
                       if (!host.equals("localhost")) return null;
+                      if (path.startsWith("/tilawa/") && !path.contains("..")) {
+                          String ty = path.endsWith(".wasm") ? "application/wasm" : (path.endsWith(".js") || path.endsWith(".mjs")) ? "application/javascript" : path.endsWith(".html") ? "text/html" : "application/octet-stream";
+                          return reply(ty, c.getAssets().open("public" + path));
+                      }
                       if (path.equals("/") || path.equals("/index.html")) {
                           File f = new File(dir(c), "index.html");
                           served = f.exists() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
@@ -1402,6 +1406,64 @@ jobs:
         working-directory: app
         run: node prep.js
 
+      - name: Bundle Tilawa inside the app
+        working-directory: app
+        continue-on-error: true
+        run: |
+          # يضع مكتبة التسميع وملفات onnx داخل التطبيق فلا تعتمد على CDN. إن فشل أي شيء يُحذف المجلد ويبقى التحميل من الإنترنت كما كان.
+          mkdir -p tl www/tilawa/ort
+          ( set -e
+            cd tl
+            npm init -y >/dev/null
+            npm install --no-audit --no-fund @tilawa/core@3.0.0 onnxruntime-web@1.31.1 esbuild@0.25.0 puppeteer-core@23
+            node -e "const p=require('./node_modules/@tilawa/core/package.json');console.log('TILAWA',JSON.stringify({v:p.version,exports:p.exports,deps:p.dependencies,peer:p.peerDependencies}).slice(0,900))"
+            node -e "console.log('ORT',require('./node_modules/onnxruntime-web/package.json').version)"
+            cat > bundle.js <<'JS_EOF'
+          const esb=require('esbuild');
+          let ok=0;
+          for(const ent of ['@tilawa/core/web','@tilawa/core']){
+            try{
+              esb.buildSync({stdin:{contents:"export * from '"+ent+"'",resolveDir:process.cwd()},bundle:true,format:'esm',platform:'browser',minify:true,outfile:'../www/tilawa/tilawa.js',logLevel:'warning'});
+              console.log('BUNDLED from',ent);ok=1;break;
+            }catch(e){console.log('bundle failed for',ent,String(e.message).slice(0,300))}
+          }
+          if(!ok)process.exit(1);
+          JS_EOF
+            node bundle.js
+            ls -l ../www/tilawa/tilawa.js
+            D=node_modules/onnxruntime-web/dist
+            ls -l $D | grep -E "ort-wasm" | awk '{print $5, $9}'
+            for f in $D/ort-wasm-simd-threaded*.wasm $D/ort-wasm-simd-threaded*.mjs; do
+              case "$f" in *asyncify*|*training*) continue;; esac
+              cp "$f" ../www/tilawa/ort/
+            done
+            echo 'copied ort files:'; ls -l ../www/tilawa/ort | awk '{print $5, $9}'
+            echo '<!doctype html><meta charset=utf-8><title>t</title>' > ../www/tilawa/smoke.html
+            cat > smoke.js <<'JS_EOF'
+          const puppeteer=require('puppeteer-core'),http=require('http'),fs=require('fs'),path=require('path');
+          const root=path.resolve('../www');
+          const mime={'.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.html':'text/html'};
+          const srv=http.createServer((q,r)=>{const p=decodeURIComponent(q.url.split('?')[0]);const f=path.join(root,p);
+            if(!f.startsWith(root)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.statusCode=404;return r.end('nf')}
+            r.setHeader('Content-Type',mime[path.extname(f)]||'application/octet-stream');fs.createReadStream(f).pipe(r)}).listen(8123);
+          (async()=>{
+            const b=await puppeteer.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',headless:'new',args:['--no-sandbox']});
+            const pg=await b.newPage(),req=[];
+            pg.on('requestfinished',r=>req.push(r.url().replace(/^https?:\/\//,'').slice(0,100)));
+            pg.on('requestfailed',r=>console.log('REQFAILED',r.url().slice(0,140),r.failure()&&r.failure().errorText));
+            pg.on('pageerror',e=>console.log('PAGEERROR',String(e.message).slice(0,200)));
+            await pg.goto('http://localhost:8123/tilawa/smoke.html');
+            const res=await pg.evaluate(async()=>{try{const m=await import('/tilawa/tilawa.js');const t=await m.createTilawa({telemetry:false,wasmPaths:location.origin+'/tilawa/ort/'});return 'OK '+Object.keys(t).join(',')}catch(e){return 'ERR '+((e&&e.message)||e)}});
+            console.log('SMOKE_RESULT',res);
+            console.log('REQUESTS');console.log(req.filter(u=>/tilawa|ort|wasm|onnx/i.test(u)).join('\n'));
+            await b.close();srv.close();process.exit(res.startsWith('OK')?0:3)
+          })().catch(e=>{console.log('SMOKE_CRASH',e.message);process.exit(4)});
+          JS_EOF
+            CHROME="$(which google-chrome || which chromium || which chromium-browser)" timeout 540 node smoke.js
+          ) || { echo 'TILAWA LOCAL BUNDLE FAILED - falling back to CDN'; rm -rf www/tilawa; }
+          rm -f www/tilawa/smoke.html
+          du -sh www/tilawa 2>/dev/null || true
+
       - name: Create Capacitor project
         working-directory: app
         run: |
@@ -1432,6 +1494,7 @@ jobs:
           ls -l "$APK"
           unzip -l "$APK" | grep -E "assets/public/(index.html|native.js|engine.js)" 
           unzip -p "$APK" assets/public/index.html | grep -c 'native.js'
+          unzip -l "$APK" | grep -E "assets/public/tilawa/" | awk '{print $1, $4}' || echo 'no local tilawa in APK'
 
       - name: Sign APK with the permanent key
         env:
