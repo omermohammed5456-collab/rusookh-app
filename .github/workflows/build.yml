@@ -118,7 +118,7 @@ jobs:
             try{if(f)f({action:a,seekTime:e.seekTime});else if(aud&&(a==='play'||a==='pause'))aud[a]()}catch(x){err(x)}}).catch(err);
           })();
           /* التسميع: أحداث المحرّك على الجهاز تصل الصفحة حدثاً واحداً */
-          (function(){var P=C.Plugins&&C.Plugins.RskBars;if(!P||!P.tasmeeStart)return;window.RSK_TASMEE=true;
+          (function(){var P=C.Plugins&&C.Plugins.RskBars;if(!P||!P.tasmeeStart)return;window.RSK_TASMEE=true;window.RSK_TSV=2;
             P.addListener('tasmee',function(e){try{window.dispatchEvent(new CustomEvent('rsk-tasmee',{detail:e}))}catch(x){}})})();
           /* شاشة «اجعل الإشعارات تصل» */
           var GT=null;
