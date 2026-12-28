@@ -1605,4 +1605,9 @@ jobs:
 
       - name: Publish release with APK
         env:
-          GH_
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${RUN_NUM}" rusookh.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "رسوخ — الإصدار ${RUN_NUM}" \
+            --notes "تطبيق رسوخ للأندرويد. يعمل بلا إنترنت وإشعاراته على الجهاز. SHA-1: ${SHA1}"
