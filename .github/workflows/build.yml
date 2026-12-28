@@ -1007,6 +1007,7 @@ jobs:
           final class Ota {
               static final String SITE = "https://rusookh.omermohammed5456.workers.dev/";
               static final String SEND = "https://raw.githubusercontent.com/omermohammed5456-collab/rusookh-notify/main/send.js";
+              static final String MIRROR = "https://raw.githubusercontent.com/omermohammed5456-collab/rusookh-notify/main/index.html";
               static volatile boolean fresh = false;
               private static boolean served = false, counted = false, busy = false;
               private static long last = 0;
@@ -1119,6 +1120,11 @@ jobs:
                   return read(h.getInputStream());
               }
 
+              private static String ver(byte[] b) {
+                  java.util.regex.Matcher m = java.util.regex.Pattern.compile("APPV=\\\"v ([0-9.]+-[a-z]+)\\\"").matcher(new String(b, StandardCharsets.UTF_8));
+                  return m.find() ? m.group(1) : "";
+              }
+
               private static String asset(Context c, String n) throws Exception {
                   return new String(read(c.getAssets().open("public/" + n)), StandardCharsets.UTF_8);
               }
@@ -1136,7 +1142,21 @@ jobs:
               }
 
               private static void update(Context c) throws Exception {
-                  byte[] index = get(SITE), send = get(SEND);
+                  /* المرآة على GitHub تُحدَّث تلقائياً عند كل رفع للموقع، والموقع محجوب في بعض الشبكات: نبدأ بالمرآة ثم الموقع */
+                  byte[] m = null;
+                  try { m = get(MIRROR); } catch (Exception ignored) {}
+                  File cur = new File(dir(c), "index.html");
+                  byte[] have = cur.exists() ? read(new FileInputStream(cur)) : read(c.getAssets().open("public/index.html"));
+                  String cv = ver(have), mv = m == null ? "" : ver(m);
+                  byte[] index;
+                  if (m != null && !mv.isEmpty() && mv.compareTo(cv) > 0) index = m;
+                  else {
+                      try { index = get(SITE); }
+                      catch (Exception e) {
+                          if (m != null && !mv.isEmpty() && mv.compareTo(cv) >= 0) index = m; else throw e;
+                      }
+                  }
+                  byte[] send = get(SEND);
                   String html = new String(index, StandardCharsets.UTF_8), js = new String(send, StandardCharsets.UTF_8);
                   int end = html.lastIndexOf("</body>");
                   if (html.length() < 100000 || end < 0 || !html.trim().endsWith("</html>") || !html.contains("function R(")) return;
@@ -1216,20 +1236,32 @@ jobs:
           import android.app.NotificationManager;
           import android.app.PendingIntent;
           import android.app.Service;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
           import android.content.Intent;
+          import android.content.IntentFilter;
+          import android.graphics.drawable.Icon;
           import android.media.AudioAttributes;
           import android.media.AudioManager;
           import android.media.MediaPlayer;
+          import android.media.VolumeProvider;
+          import android.media.session.MediaSession;
+          import android.media.session.PlaybackState;
           import android.net.Uri;
           import android.os.Build;
           import android.os.IBinder;
           import android.os.PowerManager;
+          import android.os.SystemClock;
           import org.json.JSONObject;
 
           public class RskAdhanService extends Service {
               static RskAdhanService cur;
               private MediaPlayer mp;
               private AudioManager am;
+              private Notification last;
+              private MediaSession ms;
+              private BroadcastReceiver scr;
+              private long t0;
               private final AudioManager.OnAudioFocusChangeListener focus = f -> {
                   // الإشعارات لا توقف الأذان؛ المكالمة فقط تكتمه
                   if (f < 0 && am.getMode() != AudioManager.MODE_NORMAL) mute();
@@ -1238,6 +1270,11 @@ jobs:
 
               @Override
               public int onStartCommand(Intent in, int flags, int id) {
+                  if (in != null && "repost".equals(in.getAction())) {
+                      /* السحب حذف الإشعار: نعيده فوراً، فلا يزول إلا بزر «إيقاف» */
+                      if (cur != null && last != null) startForeground(7311, last);
+                      return START_NOT_STICKY;
+                  }
                   if (in == null || "stop".equals(in.getAction())) { stopSelf(); return START_NOT_STICKY; }
                   cur = this;
                   String title = "حان وقت الصلاة", ch = "";
@@ -1252,12 +1289,56 @@ jobs:
                   } else b = new Notification.Builder(this).setPriority(Notification.PRIORITY_MAX);
                   PendingIntent full = PendingIntent.getActivity(this, 2, new Intent(this, RskAdhanActivity.class).putExtra("title", title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                   PendingIntent stop = PendingIntent.getService(this, 3, new Intent(this, RskAdhanService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
-                  startForeground(7311, b.setSmallIcon(getResources().getIdentifier("ic_stat_rusookh", "drawable", getPackageName()))
-                          .setContentTitle(title).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
-                          .setOngoing(true).setContentIntent(full).setFullScreenIntent(full, true)
-                          .addAction(new Notification.Action.Builder(null, "إيقاف", stop).build()).build());
+                  PendingIntent del = PendingIntent.getService(this, 4, new Intent(this, RskAdhanService.class).setAction("repost"), PendingIntent.FLAG_IMMUTABLE);
+                  int ic = getResources().getIdentifier("ic_stat_rusookh", "drawable", getPackageName());
+                  Notification.Action.Builder ab = new Notification.Action.Builder(Icon.createWithResource(this, ic), "إيقاف الأذان", stop);
+                  last = b.setSmallIcon(ic)
+                          .setContentTitle(title).setContentText("اضغط «إيقاف الأذان» أو زر الصوت").setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
+                          .setOngoing(true).setAutoCancel(false).setContentIntent(full).setFullScreenIntent(full, true).setDeleteIntent(del)
+                          .addAction(ab.build()).build();
+                  last.flags |= Notification.FLAG_NO_CLEAR | Notification.FLAG_ONGOING_EVENT;
+                  startForeground(7311, last);
+                  t0 = SystemClock.elapsedRealtime();
                   play(ch);
+                  hook();
                   return START_NOT_STICKY;
+              }
+
+              /* أي ضغطة على أزرار الصوت أو الطاقة (تشغيل/إطفاء الشاشة) توقف الأذان، حتى والشاشة مطفأة */
+              private void hook() {
+                  unhook();
+                  try {
+                      ms = new MediaSession(this, "rsk-adhan");
+                      ms.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_STOP | PlaybackState.ACTION_PAUSE)
+                              .setState(PlaybackState.STATE_PLAYING, 0, 1f).build());
+                      ms.setCallback(new MediaSession.Callback() {
+                          @Override public void onStop() { stopSelf(); }
+                          @Override public void onPause() { stopSelf(); }
+                          @Override public boolean onMediaButtonEvent(Intent i) { stopSelf(); return true; }
+                      });
+                      ms.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
+                          @Override public void onAdjustVolume(int d) { stopSelf(); }
+                          @Override public void onSetVolumeTo(int v) { stopSelf(); }
+                      });
+                      ms.setActive(true);
+                  } catch (Exception ignored) {}
+                  try {
+                      scr = new BroadcastReceiver() {
+                          @Override public void onReceive(Context c, Intent i) {
+                              if (SystemClock.elapsedRealtime() - t0 > 4000) stopSelf();
+                          }
+                      };
+                      IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+                      f.addAction(Intent.ACTION_SCREEN_OFF);
+                      if (Build.VERSION.SDK_INT >= 33) registerReceiver(scr, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(scr, f);
+                  } catch (Exception e) { scr = null; }
+              }
+
+              private void unhook() {
+                  try { if (scr != null) unregisterReceiver(scr); } catch (Exception ignored) {}
+                  scr = null;
+                  try { if (ms != null) { ms.setActive(false); ms.release(); } } catch (Exception ignored) {}
+                  ms = null;
               }
 
               private void play(String ch) {
@@ -1291,6 +1372,7 @@ jobs:
 
               @Override
               public void onDestroy() {
+                  unhook();
                   if (mp != null) mp.release();
                   if (am != null) am.abandonAudioFocus(focus);
                   cur = null;
@@ -1354,11 +1436,12 @@ jobs:
                   v.setPadding(0, 16, 0, 16);
                   l.addView(v);
               }
-              // أزرار الصوت تكتم فقط، والشاشة تبقى حتى «إيقاف»
+              // أي زر صوت يوقف الأذان
               @Override
               public boolean onKeyDown(int k, KeyEvent e) {
                   if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE || k == KeyEvent.KEYCODE_HEADSETHOOK) {
-                      if (RskAdhanService.cur != null) RskAdhanService.cur.mute();
+                      stopService(new Intent(this, RskAdhanService.class));
+                      finish();
                       return true;
                   }
                   return super.onKeyDown(k, e);
@@ -1522,9 +1605,4 @@ jobs:
 
       - name: Publish release with APK
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "v${RUN_NUM}" rusookh.apk \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "رسوخ — الإصدار ${RUN_NUM}" \
-            --notes "تطبيق رسوخ للأندرويد. يعمل بلا إنترنت وإشعاراته على الجهاز. SHA-1: ${SHA1}"
+          GH_
