@@ -9,7 +9,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       SITE: https://rusookh.omermohammed5456.workers.dev
       RUN_NUM: ${{ github.run_number }}
@@ -327,7 +327,7 @@ jobs:
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M6,6h2v12H6zM9.5,12l8.5,6V6z"/></vector>
           XML2
           # تسجيلات الأذان من ويكيميديا كومنز (CC)
-          which ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg >/dev/null; }
+          which ffmpeg >/dev/null || { for t in 1 2 3; do sudo timeout 300 apt-get update -qq && sudo timeout 600 apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null && break; echo "apt retry $t"; done; }
           mkdir -p $RES/raw
           get(){ curl -fsSL --retry 5 --retry-delay 10 -A 'RusookhBuild/1.0 (github.com/omermohammed5456-collab/rusookh-app)' -o "/tmp/$1.src" "https://commons.wikimedia.org/wiki/Special:FilePath/$2"; ffmpeg -loglevel error -y -i "/tmp/$1.src" $3 -vn -ac 1 -c:a libvorbis -q:a 3 "$RES/raw/ad_$1.ogg"; ls -l "$RES/raw/ad_$1.ogg"; }
           get azeez 'The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3' ''
@@ -1516,10 +1516,8 @@ jobs:
             ls -l ../www/tilawa/tilawa.js
             D=node_modules/onnxruntime-web/dist
             ls -l $D | grep -E "ort-wasm" | awk '{print $5, $9}'
-            for f in $D/ort-wasm-simd-threaded*.wasm $D/ort-wasm-simd-threaded*.mjs; do
-              case "$f" in *asyncify*|*training*) continue;; esac
-              cp "$f" ../www/tilawa/ort/
-            done
+            # الاختبار أثبت أن المكتبة لا تطلب إلا نسخة jsep، فلا نحزم غيرها (توفير نحو ٤٧ ميغا)
+            cp $D/ort-wasm-simd-threaded.jsep.mjs $D/ort-wasm-simd-threaded.jsep.wasm ../www/tilawa/ort/
             echo 'copied ort files:'; ls -l ../www/tilawa/ort | awk '{print $5, $9}'
             echo '<!doctype html><meta charset=utf-8><title>t</title>' > ../www/tilawa/smoke.html
             cat > smoke.js <<'JS_EOF'
