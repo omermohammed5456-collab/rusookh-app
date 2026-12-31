@@ -2,11 +2,6 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
-    inputs:
-      fc:
-        description: 'ضمّن محرّك التسميع التجريبي (FastConformer) في هذا التطبيق (يزيد الحجم نحو ١٨٠ ميغا، ويُنشر كإصدار تجريبي منفصل)'
-        type: boolean
-        default: true
 
 permissions:
   contents: write
@@ -219,7 +214,16 @@ jobs:
            if(!SITE)throw new Error('SITE missing');
            const get=async u=>{const r=await fetch(u,{redirect:'follow'});if(!r.ok)throw new Error(u+' -> HTTP '+r.status);return Buffer.from(await r.arrayBuffer())};
            fs.mkdirSync('www',{recursive:true});
-           const rawIndex=await get(SITE+'/index.html');
+           // نختار أحدث نسخة بين المستودع والمرآة والموقع، حتى لا يدخل الـAPK نسخة قديمة
+           const ver=b=>(b.toString('utf8').match(/APPV="v ([0-9.]+-[a-z]+)"/)||[])[1]||'';
+           const E=process.env,found=[];
+           for(const [n,u,h] of [['repo','https://api.github.com/repos/'+E.GITHUB_REPOSITORY+'/contents/index.html?ref='+E.GITHUB_SHA,{Authorization:'Bearer '+E.GH_TOKEN,Accept:'application/vnd.github.raw+json'}],
+             ['mirror','https://raw.githubusercontent.com/omermohammed5456-collab/rusookh-notify/main/index.html'],['site',SITE+'/index.html']]){
+             try{const r=await fetch(u,{headers:h||{}});if(!r.ok)throw new Error('HTTP '+r.status);const b=Buffer.from(await r.arrayBuffer());console.log('source',n,ver(b)||'no version');if(ver(b))found.push(b)}catch(e){console.log('source',n,'skipped:',e.message)}
+           }
+           if(!found.length)throw new Error('no index.html source');
+           const rawIndex=found.reduce((a,b)=>ver(b)>ver(a)?b:a);
+           console.log('BUNDLED VERSION',ver(rawIndex));
            let html=rawIndex.toString('utf8');
            const i=html.lastIndexOf('</body>');
            if(i<0||html.length<100000)throw new Error('index.html looks wrong, size '+html.length);
@@ -1161,6 +1165,9 @@ jobs:
                           if (m != null && !mv.isEmpty() && mv.compareTo(cv) >= 0) index = m; else throw e;
                       }
                   }
+                  /* لا رجوع لنسخة أقدم من الموجودة في الجهاز */
+                  String iv = ver(index);
+                  if (!cv.isEmpty() && (iv.isEmpty() || iv.compareTo(cv) < 0)) return;
                   byte[] send = get(SEND);
                   String html = new String(index, StandardCharsets.UTF_8), js = new String(send, StandardCharsets.UTF_8);
                   int end = html.lastIndexOf("</body>");
@@ -1492,135 +1499,9 @@ jobs:
 
       - name: Download live web app and inject bridge
         working-directory: app
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node prep.js
-
-      - name: Bundle FastConformer experimental engine
-        if: ${{ inputs.fc }}
-        working-directory: app
-        run: |
-          # المحرّك التجريبي FastConformer-Quran: ينزَّل أثناء البناء ويدخل الـAPK، فلا يحتاج المستخدم لأي تنزيل. يفشل البناء إن لم يعمل.
-          mkdir -p fcb www/fc/ort
-          cd fcb
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund onnxruntime-web@1.22.0 puppeteer-core@23
-          REPO=saif96/itqan-fastconformer-quran-int8
-          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 "https://huggingface.co/api/models/$REPO" -o info.json
-          node -e "
-          const j=require('./info.json'),f=(j.siblings||[]).map(s=>s.rfilename);
-          console.log('FC_LICENSE',JSON.stringify((j.cardData&&j.cardData.license)||(j.tags||[]).filter(t=>/licen/i.test(t))));
-          console.log('FC_FILES',f.join(' '));
-          const m=f.find(x=>x==='model_int8.onnx')||f.find(x=>/int8.*\.onnx\$/.test(x)),t=f.find(x=>x==='tokens.txt')||f.find(x=>/tokens\.txt\$/.test(x))||f.find(x=>/vocab.*\.txt\$/.test(x));
-          if(!m||!t){console.log('::error::ما وجدت ملف النموذج أو ملف الكلمات في المستودع');process.exit(1)}
-          require('fs').writeFileSync('names.env','FC_MODEL='+m+'\nFC_TOK='+t+'\n')"
-          . ./names.env
-          echo "FC_NAMES $FC_MODEL $FC_TOK"
-          curl -fL --retry 5 --retry-all-errors --connect-timeout 30 -o ../www/fc/model_int8.onnx "https://huggingface.co/$REPO/resolve/main/$FC_MODEL"
-          curl -fL --retry 5 --retry-all-errors --connect-timeout 30 -o ../www/fc/tokens.txt "https://huggingface.co/$REPO/resolve/main/$FC_TOK"
-          SZ=$(stat -c%s ../www/fc/model_int8.onnx)
-          echo "FC_MODEL_BYTES $SZ"; sha256sum ../www/fc/model_int8.onnx | cut -c1-64
-          if [ "$SZ" -lt 150000000 ] || [ "$SZ" -gt 200000000 ]; then echo "::error::حجم النموذج غير متوقع ($SZ)"; exit 1; fi
-          LN=$(wc -l < ../www/fc/tokens.txt); echo "FC_TOKEN_LINES $LN"
-          if [ "$LN" -lt 100 ]; then echo "::error::ملف الكلمات غير سليم"; exit 1; fi
-          D=node_modules/onnxruntime-web/dist
-          ls -l $D | grep -E "ort(\.wasm)?\.min\.js|ort-wasm-simd-threaded" | awk '{print $5, $9}'
-          cp $D/ort.wasm.min.js $D/ort.min.js ../www/fc/ 2>/dev/null || cp $D/ort.min.js ../www/fc/
-          cp $D/ort-wasm-simd-threaded.mjs $D/ort-wasm-simd-threaded.wasm $D/ort-wasm-simd-threaded.jsep.mjs $D/ort-wasm-simd-threaded.jsep.wasm ../www/fc/ort/ 2>/dev/null || true
-          ls -l ../www/fc ../www/fc/ort | awk '{print $5, $9}'
-          cat > ../www/fc/worker.js <<'FCW_EOF'
-          /* رسوخ: عامل التسميع التجريبي (FastConformer-Quran). يعمل بلا شبكة: ORT والنموذج يصلانه من الصفحة. */
-          let sess=null,toks=null;
-          /* ميزات NeMo: ‏80 mel */
-          function mel(x){const N=512,W=400,H=160,F=Math.floor(x.length/H),y=new Float32Array(x.length+N);
-           for(let i=0;i<x.length;i++)y[i+N/2]=x[i]-(i?0.97*x[i-1]:0);
-           const h=f=>f<1000?f/(200/3):15+Math.log(f/1000)/(Math.log(6.4)/27),ih=m=>m<15?m*200/3:1000*Math.exp((m-15)*Math.log(6.4)/27);
-           const pts=Array.from({length:82},(_,i)=>ih(h(8000)*i/81));
-           const fb=Array.from({length:80},(_,m)=>{const a=[],[l,c,r]=[pts[m],pts[m+1],pts[m+2]];for(let k=0;k<=N/2;k++){const f=k*16000/N,v=Math.max(0,Math.min((f-l)/(c-l),(r-f)/(r-c)));if(v)a.push([k,v*2/(r-l)])}return a});
-           const win=Array.from({length:W},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/(W-1))),out=new Float32Array(80*F);
-           const re=new Float64Array(N),im=new Float64Array(N);
-           for(let t=0;t<F;t++){re.fill(0);im.fill(0);for(let i=0;i<W;i++)re[56+i]=y[t*H+56+i]*win[i];
-            for(let i=1,j=0;i<N;i++){let b=N>>1;for(;j&b;b>>=1)j^=b;j|=b;if(i<j){[re[i],re[j]]=[re[j],re[i]]}}
-            for(let L=2;L<=N;L*=2){const an=-2*Math.PI/L;for(let k=0;k<L/2;k++){const c=Math.cos(an*k),s=Math.sin(an*k);for(let i=k;i<N;i+=L){const j=i+L/2,a=re[j]*c-im[j]*s,b=re[j]*s+im[j]*c;re[j]=re[i]-a;im[j]=im[i]-b;re[i]+=a;im[i]+=b}}}
-            for(let m=0;m<80;m++){let e=0;for(const[k,v]of fb[m])e+=v*(re[k]*re[k]+im[k]*im[k]);out[m*F+t]=Math.log(e+2**-24)}}
-           for(let m=0;m<80;m++){const r=out.subarray(m*F,(m+1)*F);let u=0,v=0;for(const q of r)u+=q;u/=F;for(const q of r)v+=(q-u)**2;const sd=Math.sqrt(v/(F-1))+1e-5;for(let t=0;t<F;t++)r[t]=(r[t]-u)/sd}
-           return{data:out,F}}
-          const toH=a=>{const o=new Uint16Array(a.length),f=new Float32Array(1),u=new Uint32Array(f.buffer);for(let i=0;i<a.length;i++){f[0]=a[i];const x=u[0],s=x>>>16&0x8000,e=(x>>>23&255)-112;o[i]=e<=0?s:e>=31?s|0x7c00:s|e<<10|(x>>>13&1023)}return o};
-          const fromH=h=>{const s=h&0x8000?-1:1,e=h>>10&31,f=h&1023;return s*(e===0?f*2**-24:e===31?Infinity:(1+f/1024)*2**(e-15))};
-
-          function decode(d,T,V){
-           const W=[];let prev=-1,cur=null;
-           for(let t=0;t<T;t++){let bi=0,bv=-Infinity;for(let v=0;v<V;v++){const x=d[t*V+v];if(x>bv){bv=x;bi=v}}
-            if(bi!==prev&&bi!==V-1){const tk=toks[bi]||'';if(tk.charAt(0)==='\u2581'||!cur){cur={s:'',f0:t,f1:t};W.push(cur)}cur.s+=tk.split('\u2581').join('');cur.f1=t}
-            else if(bi===prev&&cur&&bi!==V-1)cur.f1=t;
-            prev=bi}
-           return W.filter(w=>w.s)}
-          async function infer(pcm){
-           const{data,F}=mel(pcm);if(F<8)return{w:[],T:0};
-           const len=new ort.Tensor('int64',BigInt64Array.from([BigInt(F)]),[1]);let o;
-           try{o=await sess.run({audio_signal:new ort.Tensor('float32',data,[1,80,F]),length:len})}
-           catch(e){if(!/float16/i.test(e.message))throw e;o=await sess.run({audio_signal:new ort.Tensor('float16',toH(data),[1,80,F]),length:len})}
-           const L=o.logprobs||o[sess.outputNames[0]],T=L.dims[1],V=L.dims[2],d=L.type==='float16'&&L.data instanceof Uint16Array?Float32Array.from(L.data,fromH):L.data;
-           return{w:decode(d,T,V),T}}
-          async function init(m){
-           ort.env.wasm.numThreads=1;ort.env.wasm.proxy=false;
-           toks=[];m.tokens.split('\n').filter(Boolean).forEach((l,i)=>{const x=l.match(/^(.*?)[ \t]+(\d+)\s*$/);if(x)toks[+x[2]]=x[1];else toks[i]=l});
-           let how='blob',err;
-           try{ort.env.wasm.wasmPaths={mjs:URL.createObjectURL(new Blob([m.mjs],{type:'text/javascript'})),wasm:URL.createObjectURL(new Blob([m.wasm],{type:'application/wasm'}))};
-            sess=await ort.InferenceSession.create(new Uint8Array(m.model),{executionProviders:['wasm']})}
-           catch(e){err=e;how='path';ort.env.wasm.wasmPaths=m.base;sess=await ort.InferenceSession.create(new Uint8Array(m.model),{executionProviders:['wasm']})}
-           return how+(err?' ('+String(err.message||err).slice(0,80)+')':'')}
-          self.onmessage=async e=>{const m=e.data;
-           try{if(m.t==='init'){const how=await init(m);self.postMessage({t:'ready',how})}
-            else if(m.t==='run'){const t0=performance.now(),r=await infer(m.pcm);self.postMessage({t:'res',id:m.id,w:r.w,T:r.T,n:m.pcm.length,ms:Math.round(performance.now()-t0)})}}
-           catch(x){self.postMessage({t:'err',id:m.id,m:String((x&&x.message)||x)})}};
-          FCW_EOF
-          echo '<!doctype html><meta charset=utf-8><title>t</title>' > ../www/fc/smoke.html
-          cat > fcsmoke.js <<'FCS_EOF'
-          /* يجرّب المحرّك التجريبي كما سيعمل في التطبيق: عامل من Blob، ملفات محلية فقط، بلا شبكة. يختار أول زوج ملفات ORT يعمل. */
-          const puppeteer=require('puppeteer-core'),http=require('http'),fs=require('fs'),path=require('path');
-          const root=path.resolve('../www');
-          const mime={'.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.html':'text/html','.json':'application/json'};
-          const srv=http.createServer((q,r)=>{const f=path.join(root,decodeURIComponent(q.url.split('?')[0]));
-            if(!f.startsWith(root)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.statusCode=404;return r.end('nf')}
-            r.setHeader('Content-Type',mime[path.extname(f)]||'application/octet-stream');fs.createReadStream(f).pipe(r)}).listen(8124);
-          const cands=[['ort.wasm.min.js','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm'],
-            ['ort.min.js','ort-wasm-simd-threaded.jsep.mjs','ort-wasm-simd-threaded.jsep.wasm'],
-            ['ort.min.js','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']]
-            .filter(c=>fs.existsSync(root+'/fc/'+c[0])&&fs.existsSync(root+'/fc/ort/'+c[1])&&fs.existsSync(root+'/fc/ort/'+c[2]));
-          async function trial(c){
-            const b=await puppeteer.launch({executablePath:process.env.CHROME,headless:'new',protocolTimeout:900000,args:['--no-sandbox','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost']});
-            try{const pg=await b.newPage();
-              pg.on('pageerror',e=>console.log('  pageerror',String(e.message).slice(0,200)));
-              pg.on('requestfailed',r=>console.log('  REQFAILED',r.url().slice(0,120)));
-              await pg.goto('http://localhost:8124/fc/smoke.html');
-              return await pg.evaluate(async c=>{
-                const g=async(p,t)=>{const r=await fetch('/fc/'+p);if(!r.ok)throw new Error(p+' '+r.status);return t==='text'?r.text():r.arrayBuffer()};
-                const[ort,wsrc,mjs,tok]=await Promise.all([g(c[0],'text'),g('worker.js','text'),g('ort/'+c[1],'text'),g('tokens.txt','text')]);
-                const wasm=await g('ort/'+c[2]),model=await g('model_int8.onnx');
-                const w=new Worker(URL.createObjectURL(new Blob([ort,'\n',wsrc],{type:'text/javascript'})));
-                const wait=()=>new Promise((res,rej)=>{w.onmessage=e=>e.data.t==='err'?rej(new Error(e.data.m)):res(e.data);w.onerror=e=>rej(new Error('worker '+(e&&e.message)))});
-                let p=wait();w.postMessage({t:'init',mjs,wasm,model,tokens:tok,base:location.origin+'/fc/ort/'},[wasm,model]);const rd=await p;
-                const mk=sec=>{const n=16000*sec,x=new Float32Array(n);for(let i=0;i<n;i++)x[i]=0.2*Math.sin(2*Math.PI*220*i/16000)*(1+Math.sin(i/4000))+(Math.random()-.5)*0.05;return x};
-                const out=[];for(const s of [3,7]){p=wait();w.postMessage({t:'run',id:s,pcm:mk(s)});const r=await p;out.push(s+'s audio: '+r.ms+'ms, frames '+r.T+', words '+r.w.length+' ['+r.w.map(x=>x.s).join(' ').slice(0,60)+']')}
-                w.terminate();return{how:rd.how,out}},c)
-            }finally{await b.close()}}
-          (async()=>{
-            if(!cands.length)throw new Error('no ort candidates');
-            let win=null;
-            for(const c of cands){console.log('FC_TRY',c.join(' '));
-              try{const r=await trial(c);console.log('FC_OK',r.how);r.out.forEach(x=>console.log('FC_RUN',x));win=c;break}catch(e){console.log('FC_FAIL',String(e.message).slice(0,300))}}
-            if(!win)throw new Error('لم ينجح أي زوج من ملفات ORT');
-            const keep=new Set([win[0],'ort/'+win[1],'ort/'+win[2],'worker.js','model_int8.onnx','tokens.txt']);
-            for(const f of fs.readdirSync(root+'/fc')){if(f==='ort'||f==='smoke.html')continue;if(!keep.has(f))fs.rmSync(root+'/fc/'+f)}
-            for(const f of fs.readdirSync(root+'/fc/ort'))if(!keep.has('ort/'+f))fs.rmSync(root+'/fc/ort/'+f);
-            fs.rmSync(root+'/fc/smoke.html');
-            fs.writeFileSync(root+'/fc/fc.json',JSON.stringify({v:1,bundle:win[0],mjs:win[1],wasm:win[2],model:'model_int8.onnx',tokens:'tokens.txt'}));
-            srv.close();
-          })().catch(e=>{console.log('FC_CRASH',e.message);process.exit(4)});
-          FCS_EOF
-          CHROME="$(which google-chrome || which chromium || which chromium-browser)" timeout 1500 node fcsmoke.js
-          cat ../www/fc/fc.json; echo
-          du -sh ../www/fc
-          ls -l ../www/fc ../www/fc/ort | awk '{print $5, $9}'
 
       - name: Bundle Tilawa inside the app
         working-directory: app
@@ -1720,8 +1601,6 @@ jobs:
           ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Check APK contents
-        env:
-          FC: ${{ inputs.fc }}
         run: |
           APK=app/android/app/build/outputs/apk/release/app-release-unsigned.apk
           ls -l "$APK"
@@ -1729,12 +1608,6 @@ jobs:
           unzip -p "$APK" assets/public/index.html | grep -c 'native.js'
           unzip -l "$APK" | grep -E "assets/public/tilawa/" | awk '{print $1, $4}'
           unzip -l "$APK" | grep -q "assets/public/tilawa/assets.json" || { echo '::error::المحرّك ما دخل الـAPK'; exit 1; }
-          if [ "$FC" = "true" ]; then
-            unzip -l "$APK" | grep -E "assets/public/fc/" | awk '{print $1, $4}'
-            for f in fc.json worker.js model_int8.onnx tokens.txt; do
-              unzip -l "$APK" | grep -q "assets/public/fc/$f" || { echo "::error::المحرّك التجريبي ما دخل الـAPK: $f"; exit 1; }
-            done
-          fi
 
       - name: Sign APK with the permanent key
         env:
@@ -1763,17 +1636,8 @@ jobs:
       - name: Publish release with APK
         env:
           GH_TOKEN: ${{ github.token }}
-          FC: ${{ inputs.fc }}
         run: |
-          if [ "$FC" = "true" ]; then
-            mv rusookh.apk rusookh-test.apk
-            gh release create "v${RUN_NUM}" rusookh-test.apk \
-              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-              --title "رسوخ التجريبي — ${RUN_NUM}" \
-              --notes "نسخة تجريبية فيها محرّك التسميع FastConformer مضمّن. ليست للنشر. SHA-1: ${SHA1}"
-          else
-            gh release create "v${RUN_NUM}" rusookh.apk \
-              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-              --title "رسوخ — الإصدار ${RUN_NUM}" \
-              --notes "تطبيق رسوخ للأندرويد. يعمل بلا إنترنت وإشعاراته على الجهاز. SHA-1: ${SHA1}"
-          fi
+          gh release create "v${RUN_NUM}" rusookh.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "رسوخ — الإصدار ${RUN_NUM}" \
+            --notes "تطبيق رسوخ للأندرويد. يعمل بلا إنترنت وإشعاراته على الجهاز. SHA-1: ${SHA1}"
