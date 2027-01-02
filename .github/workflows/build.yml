@@ -454,6 +454,7 @@ jobs:
 
           @CapacitorPlugin(name = "RskBars", permissions = {@Permission(alias = "mic", strings = {android.Manifest.permission.RECORD_AUDIO})})
           public class RskBarsPlugin extends Plugin {
+              @PluginMethod public void widget(PluginCall call){try{String k=call.getString("k","");org.json.JSONArray f=call.getArray("f");if(f!=null&&f.length()>0)RskWidget.save(getContext(),k,f);int[] z=RskWidget.size(getContext(),k);JSObject o=new JSObject();o.put("w",z[0]);o.put("h",z[1]);o.put("ev",RskWidget.takeEvents(getContext()));call.resolve(o);}catch(Exception e){call.reject(String.valueOf(e));}}
               private static boolean full = false;
 
               static volatile RskBarsPlugin inst;
@@ -1482,6 +1483,90 @@ jobs:
           al+='    <service android:name=".RskAdhanService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n'
           al+='    <activity android:name=".RskAdhanActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTop" android:taskAffinity="" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n'
           al+='    <receiver android:name=".RskAdhan" android:exported="false"><intent-filter>'+''.join('<action android:name="android.intent.action.%s"/>'%a for a in ('BOOT_COMPLETED','MY_PACKAGE_REPLACED','TIME_SET','TIMEZONE_CHANGED'))+'</intent-filter></receiver>\n'
+          jd=os.path.dirname(man)+'/java/app/rusookh/quran';os.makedirs(jd,exist_ok=True);os.makedirs(res+'/layout',exist_ok=True)
+          open(jd+'/RskWPlay.java','w',encoding='utf-8').write(r'''
+          package app.rusookh.quran;
+          import android.app.*;import android.content.*;import android.media.*;import android.os.*;
+          public class RskWPlay extends Service {
+            MediaPlayer mp;String[] list={};int at=0;String now="";
+            @Override public IBinder onBind(Intent i){return null;}
+            Notification note(){if(Build.VERSION.SDK_INT>=26)((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(new NotificationChannel("rsk_wp","تشغيل الويدجت",NotificationManager.IMPORTANCE_LOW));
+              Notification.Builder n=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,"rsk_wp"):new Notification.Builder(this);
+              PendingIntent stop=PendingIntent.getService(this,9001,new Intent(this,RskWPlay.class).putExtra("a","stop"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+              return n.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("رسوخ").setContentText("اضغط لإيقاف التشغيل").setContentIntent(stop).setOngoing(true).build();}
+            @Override public int onStartCommand(Intent i,int f,int id){startForeground(9001,note());
+              String a=i==null?"stop":String.valueOf(i.getStringExtra("a"));
+              boolean toggleOff=a.startsWith("toggle:")&&mp!=null&&now.equals(a.substring(7));
+              if(a.equals("stop")||toggleOff){quit();return START_NOT_STICKY;}
+              now=a.substring(a.indexOf(':')+1);list=now.split("\\|");at=0;play();return START_NOT_STICKY;}
+            void free(){if(mp!=null){mp.release();mp=null;}}
+            void quit(){free();stopForeground(true);stopSelf();}
+            void play(){free();if(at>=list.length){quit();return;}if(!list[at].startsWith("https://")){quit();return;}
+              try{mp=new MediaPlayer();mp.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build());
+                mp.setWakeMode(getApplicationContext(),PowerManager.PARTIAL_WAKE_LOCK);mp.setDataSource(list[at]);
+                mp.setOnPreparedListener(m->m.start());mp.setOnCompletionListener(m->{at++;play();});mp.setOnErrorListener((m,x,y)->{quit();return true;});mp.prepareAsync();}
+              catch(Exception e){quit();}}
+            @Override public void onDestroy(){free();super.onDestroy();}
+          }
+          ''')
+          al+='    <service android:name=".RskWPlay" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n'
+          open(jd+'/RskWidget.java','w',encoding='utf-8').write(r'''
+          package app.rusookh.quran;
+          import android.app.*;import android.appwidget.*;import android.content.*;import android.graphics.BitmapFactory;import android.net.Uri;import android.os.Bundle;import android.util.Base64;import android.widget.RemoteViews;
+          import java.io.*;import org.json.*;
+          public class RskWidget extends AppWidgetProvider {
+            public static class Pray extends RskWidget {} public static class Wird extends RskWidget {} public static class Zikr extends RskWidget {} public static class X1 extends RskWidget {} public static class X2 extends RskWidget {} public static class X3 extends RskWidget {} public static class X4 extends RskWidget {} public static class X5 extends RskWidget {}
+            static final Class<?>[] K={Pray.class,Wird.class,Zikr.class,X1.class,X2.class,X3.class,X4.class,X5.class};
+            @Override public void onReceive(Context c,Intent i){super.onReceive(c,i);if("rsk.widget".equals(i.getAction()))all(c);if("rsk.tap".equals(i.getAction()))try{tap(c,i.getStringExtra("k"),i.getStringExtra("a"));}catch(Exception e){}}
+            static SharedPreferences pr(Context c){return c.getSharedPreferences("rsk_w",0);}
+            /* أفعال الأزرار: page:next و page:N و count و reset و ev:اسم */
+            static void tap(Context c,String k,String a)throws Exception{SharedPreferences p=pr(c);SharedPreferences.Editor e=p.edit();
+              if(a.startsWith("page:"))e.putInt("pg_"+k,a.endsWith("next")?p.getInt("pg_"+k,0)+1:Integer.parseInt(a.substring(5)));
+              else if(a.equals("count"))e.putInt("n_"+k,p.getInt("n_"+k,0)+1);else if(a.equals("reset"))e.putInt("n_"+k,0);
+              else if(a.startsWith("ev:")){JSONArray q=new JSONArray(p.getString("ev","[]"));if(q.length()<200)q.put(new JSONObject().put("k",k).put("a",a.substring(3)).put("t",System.currentTimeMillis()));e.putString("ev",q.toString());}
+              e.commit();all(c);}
+            static String takeEvents(Context c){String q=pr(c).getString("ev","[]");pr(c).edit().remove("ev").commit();return q;}
+            @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){all(c);}
+            static void all(Context c){for(int n=0;n<K.length;n++)try{draw(c,n);}catch(Exception e){}}
+            static String key(int n){return K[n].getSimpleName().toLowerCase(java.util.Locale.US);}
+            /* كل إطار: t وقت البداية، p رقم الصفحة، b الصورة، z أزرار {خانة:فعل}، n عداد {c لون، s حجم} */
+            static void save(Context c,String k,JSONArray f)throws Exception{
+              if(!k.matches("[a-z0-9]+"))return;File d=new File(c.getFilesDir(),"rskw/"+k);d.mkdirs();File[] old=d.listFiles();if(old!=null)for(File x:old)x.delete();
+              for(int i=0;i<f.length()&&i<60;i++){JSONObject o=f.getJSONObject(i);String nm=o.getLong("t")+"_"+o.optInt("p",0);
+                try(FileOutputStream s=new FileOutputStream(new File(d,nm+".png"))){s.write(Base64.decode(o.getString("b"),Base64.DEFAULT));}o.remove("b");
+                try(FileOutputStream s=new FileOutputStream(new File(d,nm+".json"))){s.write(o.toString().getBytes("UTF-8"));}}
+              all(c);}
+            static int[] size(Context c,String k){AppWidgetManager m=AppWidgetManager.getInstance(c);for(int n=0;n<K.length;n++)if(key(n).equals(k))for(int id:m.getAppWidgetIds(new ComponentName(c,K[n]))){Bundle o=m.getAppWidgetOptions(id);return new int[]{o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)};}return new int[]{0,0};}
+            static PendingIntent act(Context c,int n,int cell,String a){
+              /* صوت: play:رابط|رابط و toggle:رابط و stop */
+              if(a.startsWith("play:")||a.startsWith("toggle:")||a.equals("stop")){Intent s=new Intent(c,RskWPlay.class).setData(Uri.parse("rsk://p/"+n+"/"+cell)).putExtra("a",a);
+                int fl=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;return android.os.Build.VERSION.SDK_INT>=26?PendingIntent.getForegroundService(c,n*100+cell,s,fl):PendingIntent.getService(c,n*100+cell,s,fl);}
+              if(a.length()>0&&!a.startsWith("open:"))return PendingIntent.getBroadcast(c,n*100+cell,new Intent(c,K[n]).setAction("rsk.tap").setData(Uri.parse("rsk://w/"+n+"/"+cell)).putExtra("k",key(n)).putExtra("a",a),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+              Intent o=a.startsWith("open:rusookh")?new Intent(Intent.ACTION_VIEW,Uri.parse(a.substring(5))).setPackage(c.getPackageName()):c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+              return PendingIntent.getActivity(c,n*100+cell,o,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
+            static void draw(Context c,int n)throws Exception{AppWidgetManager m=AppWidgetManager.getInstance(c);int[] ids=m.getAppWidgetIds(new ComponentName(c,K[n]));if(ids.length==0)return;
+              String k=key(n);long now=System.currentTimeMillis(),cur=-1,next=Long.MAX_VALUE;File d=new File(c.getFilesDir(),"rskw/"+k);File[] fs=d.listFiles();int pages=0;
+              if(fs!=null)for(File x:fs){if(!x.getName().endsWith(".png"))continue;long t=Long.parseLong(x.getName().split("_")[0]);if(t<=now)cur=Math.max(cur,t);else next=Math.min(next,t);}
+              while(cur>=0&&new File(d,cur+"_"+pages+".png").exists())pages++;
+              String nm=cur+"_"+(pages>0?pr(c).getInt("pg_"+k,0)%pages:0);JSONObject meta=new JSONObject();
+              File mf=new File(d,nm+".json");if(mf.exists()){byte[] buf=new byte[(int)mf.length()];try(DataInputStream in=new DataInputStream(new FileInputStream(mf))){in.readFully(buf);}meta=new JSONObject(new String(buf,"UTF-8"));}
+              RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.rsk_widget);
+              if(pages>0)v.setImageViewBitmap(R.id.rsk_img,BitmapFactory.decodeFile(new File(d,nm+".png").getPath()));
+              v.setViewVisibility(R.id.rsk_txt,pages>0?8:0);
+              JSONObject num=meta.optJSONObject("n");v.setViewVisibility(R.id.rsk_num,num!=null?0:8);
+              if(num!=null){v.setTextViewText(R.id.rsk_num,String.valueOf(pr(c).getInt("n_"+k,0)));v.setTextColor(R.id.rsk_num,android.graphics.Color.parseColor(num.optString("c","#14201f")));v.setTextViewTextSize(R.id.rsk_num,2,(float)num.optDouble("s",34));}
+              JSONObject z=meta.optJSONObject("z");
+              for(int cell=0;cell<20;cell++)v.setOnClickPendingIntent(c.getResources().getIdentifier("z"+cell,"id",c.getPackageName()),act(c,n,cell,z==null?"":z.optString(String.valueOf(cell),"")));
+              for(int id:ids)m.updateAppWidget(id,v);
+              if(next<Long.MAX_VALUE)((AlarmManager)c.getSystemService(Context.ALARM_SERVICE)).set(AlarmManager.RTC,next+500,PendingIntent.getBroadcast(c,2000+n,new Intent(c,K[n]).setAction("rsk.widget"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));}
+          }
+          ''')
+          MM='android:layout_width="match_parent" android:layout_height="match_parent"'
+          grid=''.join('<LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">'+''.join('<TextView android:id="@+id/z%d" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"/>'%(r*5+q) for q in range(5))+'</LinearLayout>' for r in range(4))
+          open(res+'/layout/rsk_widget.xml','w',encoding='utf-8').write('<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/rsk_root" android:layoutDirection="ltr" '+MM+'><TextView android:id="@+id/rsk_txt" '+MM+' android:gravity="center" android:background="#FBF7EF" android:textColor="#14201f" android:text="افتح رسوخ"/><ImageView android:id="@+id/rsk_img" '+MM+' android:scaleType="fitXY" android:contentDescription="@null"/><TextView android:id="@+id/rsk_num" '+MM+' android:gravity="center" android:visibility="gone" android:textStyle="bold"/><LinearLayout '+MM+' android:orientation="vertical">'+grid+'</LinearLayout></FrameLayout>')
+          for cls,nm,label,h in (('Pray','pray','رسوخ: الصلاة القادمة',110),('Wird','wird','رسوخ: ورد اليوم',110),('Zikr','zikr','رسوخ: ذكر اليوم',110),('X1','x1','رسوخ: إضافي ١',110),('X2','x2','رسوخ: إضافي ٢',110),('X3','x3','رسوخ: إضافي ٣',110),('X4','x4','رسوخ: إضافي ٤',110),('X5','x5','رسوخ: إضافي ٥',110)):
+              open(res+'/xml/rsk_w_%s.xml'%nm,'w').write('<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="250dp" android:minHeight="%ddp" android:targetCellWidth="4" android:targetCellHeight="2" android:resizeMode="horizontal|vertical" android:updatePeriodMillis="1800000" android:initialLayout="@layout/rsk_widget"/>'%h)
+              al+='    <receiver android:name=".RskWidget$%s" android:label="%s" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/rsk_w_%s"/></receiver>\n'%(cls,label,nm)
           s=s.replace('</application>',al+'</application>')
           open(man,'w',encoding='utf-8').write(s)
           PY
